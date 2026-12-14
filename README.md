@@ -1,14 +1,75 @@
-# termzor
+# Termzor
 
-A terminal UI for working with logs, built in Python with [Textual](https://textual.textualize.io/).
+Local **macOS** desktop app for day-to-day SSH work without living in a shell:
+connect with your existing `~/.ssh/config`, browse a remote file tree, and live-tail logs.
 
-## Status
+Stack: **Electron + TypeScript + React + Vite** (`electron-vite`), `ssh2` for SSH/SFTP, `xterm.js` for auth prompts only.
 
-Just getting started.
+## Requirements
 
-## Goals
+- Node.js 20+ (22 recommended)
+- OpenSSH client (`ssh`) on your `PATH`
+- macOS is the primary target; Linux builds for CI/dev are supported
 
-- Open and scroll through large log files
-- Filter and search as you type
-- Highlight levels (error, warn, info) at a glance
-- Tail live logs
+## Run (macOS)
+
+```bash
+git clone <repo>
+cd termzor
+npm install
+npm run dev
+```
+
+1. In the **Target** box, type a Host alias from `~/.ssh/config` (e.g. `dev02` or `ssh dev02`).
+2. Click **Connect**. Termzor resolves the host with `ssh -G` so **ProxyJump / ProxyCommand** and other OpenSSH settings apply as usual.
+3. Expand the remote **$HOME** tree (SFTP).
+4. Double-click a log file to open a tab that follows with:
+
+   ```bash
+   tail -n 2000 -F -- <path>
+   ```
+
+Auth/passphrase prompts appear in the **micro-terminal** dock at the bottom.
+
+### Scripts
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | electron-vite development (HMR) |
+| `npm run build` | Compile main / preload / renderer → `out/` |
+| `npm run typecheck` | `tsc` for node + web projects |
+| `npm run pack:mac` | electron-builder macOS dir package (optional) |
+
+## How connect / jump works
+
+- Target box → host alias (optional `ssh ` prefix stripped).
+- Effective config from **system OpenSSH**: `ssh -G <alias>`.
+- If OpenSSH emits a `proxycommand` (including when you only set `ProxyJump`), Termzor spawns that command and feeds the duplex stream to `ssh2` as `sock`.
+- Auth prefers `SSH_AUTH_SOCK`, then `IdentityFile` keys from the resolved config.
+- There are **no separate Termzor jump settings** — edit `~/.ssh/config` as you normally would.
+
+### ProxyJump on Linux CI / headless VMs
+
+Jump-aware connect needs a working OpenSSH client and network path to the bastion. Cloud/CI agents usually **cannot** reach your private jump hosts. Unit/typecheck and `npm run build` are the expected CI signal; end-to-end ProxyJump smoke is a **macOS (or VPN-connected) local** check.
+
+## Thin v1 scope
+
+**In**
+
+- Connect target box + OpenSSH-config connect (jump-aware)
+- Expandable remote tree rooted at `$HOME`
+- Live-tail one log via SSH `tail -F`
+- Basic tabs + micro-terminal for auth
+
+**Deferred**
+
+- Rich log search / filter / highlighting
+- Drag-and-drop SFTP transfers
+- journald / Docker log sources
+- Full interactive shell / TUI
+- Windows packaging
+
+## Security notes
+
+- Renderer has `nodeIntegration: false` and `contextIsolation: true`.
+- All SSH/SFTP runs in the main process; renderer talks only through `window.termzor`.
