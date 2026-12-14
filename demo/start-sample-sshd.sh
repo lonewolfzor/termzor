@@ -102,9 +102,19 @@ fi
 if [[ -f "$LOG_GROWER_PID" ]] && kill -0 "$(cat "$LOG_GROWER_PID")" 2>/dev/null; then
   echo "log grower already running (pid $(cat "$LOG_GROWER_PID"))"
 else
+  # Mixed levels so live-tail highlighting is easy to demo
   nohup bash -c '
+    n=0
     while true; do
-      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) INFO demo event $RANDOM" >> /home/sample/logs/app.log
+      n=$((n+1))
+      case $((n % 10)) in
+        0) lvl=ERROR ;;
+        1|5) lvl=WARN ;;
+        2) lvl=DEBUG ;;
+        3) lvl=WARNING ;;
+        *) lvl=INFO ;;
+      esac
+      echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $lvl demo event $RANDOM" >> /home/sample/logs/app.log
       sleep 1
     done
   ' >/dev/null 2>&1 &

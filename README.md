@@ -29,6 +29,8 @@ npm run dev
    tail -n 2000 -F -- <path>
    ```
 
+5. Live-tail highlights **ERROR**, **WARN** / **WARNING**, **INFO**, and **DEBUG**. Add extra tokens in the toolbar **Highlight** field (comma-separated; saved in `localStorage`).
+
 Auth/passphrase prompts appear in the **micro-terminal** dock at the bottom.
 
 ### Scripts

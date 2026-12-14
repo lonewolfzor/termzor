@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  buildRules,
+  highlightLine,
+  loadCustomKeywords,
+  saveCustomKeywords,
+} from '../lib/highlight'
 
 interface LogViewProps {
   sessionId: string
@@ -6,21 +12,98 @@ interface LogViewProps {
   active: boolean
 }
 
+const MAX_LINES = 8_000
+const MAX_CHARS = 2_000_000
+
+const LineRow = memo(function LineRow({
+  line,
+  rules
+}: {
+  line: string
+  rules: ReturnType<typeof buildRules>
+}): JSX.Element {
+  const segments = highlightLine(line, rules)
+  return (
+    <div className="log-line">
+      {segments.map((seg, i) =>
+        seg.kind ? (
+          <span key={i} className={`log-hl log-hl-${seg.kind}`}>
+            {seg.text}
+          </span>
+        ) : (
+          <span key={i}>{seg.text}</span>
+        )
+      )}
+      {line.length === 0 ? '\n' : null}
+    </div>
+  )
+})
+
 export default function LogView({
   sessionId,
   path,
   active
 }: LogViewProps): JSX.Element {
-  const [text, setText] = useState('')
+  const [lines, setLines] = useState<string[]>([])
   const [status, setStatus] = useState('starting tail…')
   const [follow, setFollow] = useState(true)
-  const bodyRef = useRef<HTMLPreElement>(null)
+  const [customInput, setCustomInput] = useState(() =>
+    loadCustomKeywords().join(', ')
+  )
+  const [customKeywords, setCustomKeywords] = useState<string[]>(() =>
+    loadCustomKeywords()
+  )
+  const bodyRef = useRef<HTMLDivElement>(null)
   const tailIdRef = useRef<string | null>(null)
+  const pendingRef = useRef('')
+  const rafRef = useRef<number | null>(null)
+  const incompleteRef = useRef('')
+
+  const rules = useMemo(() => buildRules(customKeywords), [customKeywords])
+
+  const flushPending = (): void => {
+    rafRef.current = null
+    const chunk = pendingRef.current
+    if (!chunk) return
+    pendingRef.current = ''
+
+    const combined = incompleteRef.current + chunk
+    const parts = combined.split('\n')
+    incompleteRef.current = parts.pop() ?? ''
+
+    if (parts.length === 0) return
+
+    setLines((prev) => {
+      let next = prev.length === 0 ? parts : prev.concat(parts)
+      if (next.length > MAX_LINES) {
+        next = next.slice(next.length - MAX_LINES)
+      }
+      // Soft char cap: drop from the front in chunks if needed
+      let chars = 0
+      for (let i = next.length - 1; i >= 0; i--) {
+        chars += next[i].length + 1
+        if (chars > MAX_CHARS) {
+          next = next.slice(i + 1)
+          break
+        }
+      }
+      return next
+    })
+  }
+
+  const queueChunk = (data: string): void => {
+    pendingRef.current += data
+    if (rafRef.current == null) {
+      rafRef.current = requestAnimationFrame(flushPending)
+    }
+  }
 
   useEffect(() => {
     if (!active) return
     let cancelled = false
-    setText('')
+    setLines([])
+    incompleteRef.current = ''
+    pendingRef.current = ''
     setStatus('starting tail…')
 
     void window.termzor
@@ -43,17 +126,22 @@ export default function LogView({
       if (event.sessionId !== sessionId) return
       if (tailIdRef.current && event.tailId !== tailIdRef.current) return
       if (event.path !== path) return
-      setText((prev) => {
-        const next = prev + event.data
-        // Cap in-memory buffer to keep the renderer responsive
-        if (next.length > 2_000_000) return next.slice(next.length - 1_500_000)
-        return next
-      })
+      queueChunk(event.data)
     })
 
     const offEnded = window.termzor.onTailEnded((event) => {
       if (event.sessionId !== sessionId) return
       if (tailIdRef.current && event.tailId !== tailIdRef.current) return
+      // Flush any buffered text including a trailing incomplete line
+      if (rafRef.current != null) {
+        cancelAnimationFrame(rafRef.current)
+        flushPending()
+      }
+      if (incompleteRef.current) {
+        const leftover = incompleteRef.current
+        incompleteRef.current = ''
+        setLines((prev) => [...prev, leftover])
+      }
       setStatus(
         event.error
           ? `ended: ${event.error}`
@@ -65,6 +153,12 @@ export default function LogView({
       cancelled = true
       offChunk()
       offEnded()
+      if (rafRef.current != null) {
+        cancelAnimationFrame(rafRef.current)
+        rafRef.current = null
+      }
+      pendingRef.current = ''
+      incompleteRef.current = ''
       if (tailIdRef.current) {
         void window.termzor.stopTail(sessionId, tailIdRef.current)
         tailIdRef.current = null
@@ -75,7 +169,16 @@ export default function LogView({
   useEffect(() => {
     if (!follow || !bodyRef.current) return
     bodyRef.current.scrollTop = bodyRef.current.scrollHeight
-  }, [text, follow])
+  }, [lines, follow])
+
+  const applyCustom = (): void => {
+    const next = customInput
+      .split(/[,;\n]+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+    setCustomKeywords(next)
+    saveCustomKeywords(next)
+  }
 
   return (
     <div className="log-view">
@@ -84,7 +187,21 @@ export default function LogView({
           {path}
         </span>
         <span>{status}</span>
-        <label style={{ marginLeft: 'auto', display: 'flex', gap: 6 }}>
+        <label className="log-custom">
+          <span>Highlight</span>
+          <input
+            value={customInput}
+            onChange={(e) => setCustomInput(e.target.value)}
+            onBlur={applyCustom}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') applyCustom()
+            }}
+            placeholder="custom, keywords"
+            spellCheck={false}
+            title="Comma-separated custom keywords (plus ERROR/WARN/INFO/DEBUG)"
+          />
+        </label>
+        <label className="log-follow">
           <input
             type="checkbox"
             checked={follow}
@@ -93,9 +210,22 @@ export default function LogView({
           Follow
         </label>
       </div>
-      <pre className="log-body" ref={bodyRef}>
-        {text || ' '}
-      </pre>
+      <div className="log-body" ref={bodyRef} role="log" aria-live="polite">
+        {lines.length === 0 ? (
+          <div className="log-line log-line-empty"> </div>
+        ) : (
+          lines.map((line, index) => (
+            <LineRow key={index} line={line} rules={rules} />
+          ))
+        )}
+      </div>
+      <div className="log-legend" title="Built-in level colors">
+        <span className="log-hl log-hl-error">ERROR</span>
+        <span className="log-hl log-hl-warn">WARN</span>
+        <span className="log-hl log-hl-info">INFO</span>
+        <span className="log-hl log-hl-debug">DEBUG</span>
+        <span className="log-hl log-hl-custom">custom</span>
+      </div>
     </div>
   )
 }
