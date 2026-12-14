@@ -48,7 +48,8 @@ export const DEFAULT_HIGHLIGHT_RULES: HighlightRule[] = [
 const STORAGE_KEY = 'termzor.logHighlight.rules.v2'
 const LEGACY_CUSTOM_KEY = 'termzor.logHighlight.custom'
 
-const COLOR_PALETTE = [
+/** Preset swatches for the highlight rules color picker. */
+export const HIGHLIGHT_COLOR_PALETTE = [
   '#ff6b6b',
   '#e6b84d',
   '#3d9a6a',
@@ -57,7 +58,9 @@ const COLOR_PALETTE = [
   '#e07a5f',
   '#45b7a8',
   '#f2a65a'
-]
+] as const
+
+const COLOR_PALETTE: readonly string[] = HIGHLIGHT_COLOR_PALETTE
 
 export function nextRuleColor(existing: HighlightRule[]): string {
   const used = new Set(existing.map((r) => r.color.toLowerCase()))
