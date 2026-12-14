@@ -2,7 +2,8 @@ export interface EditorTab {
   id: string
   title: string
   path: string
-  kind: 'log' | 'preview'
+  kind: 'log' | 'edit'
+  dirty?: boolean
 }
 
 interface TabStripProps {
@@ -30,6 +31,7 @@ export default function TabStrip({
         >
           <span className="tab-title" title={tab.path}>
             {tab.kind === 'log' ? 'tail · ' : ''}
+            {tab.dirty ? '• ' : ''}
             {tab.title}
           </span>
           <button

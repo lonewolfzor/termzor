@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import type { ConnectStatus, RemoteDirEntry, SessionInfo } from '../../shared/types'
+import FileEditor from './components/FileEditor'
 import FileTree from './components/FileTree'
 import LogView from './components/LogView'
 import MicroTerminal from './components/MicroTerminal'
@@ -14,7 +15,9 @@ export default function App(): JSX.Element {
   const [target, setTarget] = useState('')
   const [session, setSession] = useState<SessionInfo | null>(null)
   const [status, setStatus] = useState<ConnectStatus>('idle')
-  const [statusMessage, setStatusMessage] = useState('Enter a host from ~/.ssh/config')
+  const [statusMessage, setStatusMessage] = useState(
+    'Enter a host from ~/.ssh/config'
+  )
   const [busy, setBusy] = useState(false)
   const [tabs, setTabs] = useState<EditorTab[]>([])
   const [activeTabId, setActiveTabId] = useState<string | null>(null)
@@ -66,6 +69,13 @@ export default function App(): JSX.Element {
 
   const onDisconnect = async (): Promise<void> => {
     if (!session) return
+    const dirty = tabs.some((t) => t.dirty)
+    if (
+      dirty &&
+      !window.confirm('You have unsaved edits. Disconnect anyway?')
+    ) {
+      return
+    }
     setBusy(true)
     try {
       await window.termzor.disconnect(session.sessionId)
@@ -77,6 +87,23 @@ export default function App(): JSX.Element {
       setStatusMessage('Disconnected')
       setBusy(false)
     }
+  }
+
+  const openEditTab = (entry: RemoteDirEntry): void => {
+    const existing = tabs.find((t) => t.path === entry.path && t.kind === 'edit')
+    if (existing) {
+      setActiveTabId(existing.id)
+      return
+    }
+    const tab: EditorTab = {
+      id: `edit:${entry.path}:${Date.now()}`,
+      title: basename(entry.path),
+      path: entry.path,
+      kind: 'edit',
+      dirty: false
+    }
+    setTabs((prev) => [...prev, tab])
+    setActiveTabId(tab.id)
   }
 
   const openLogTab = (entry: RemoteDirEntry): void => {
@@ -95,7 +122,20 @@ export default function App(): JSX.Element {
     setActiveTabId(tab.id)
   }
 
+  const setTabDirty = (id: string, dirty: boolean): void => {
+    setTabs((prev) =>
+      prev.map((t) => (t.id === id && t.dirty !== dirty ? { ...t, dirty } : t))
+    )
+  }
+
   const closeTab = (id: string): void => {
+    const tab = tabs.find((t) => t.id === id)
+    if (
+      tab?.dirty &&
+      !window.confirm(`Discard unsaved changes to ${tab.title}?`)
+    ) {
+      return
+    }
     setTabs((prev) => {
       const next = prev.filter((t) => t.id !== id)
       if (activeTabId === id) {
@@ -154,7 +194,8 @@ export default function App(): JSX.Element {
           <FileTree
             sessionId={session.sessionId}
             rootPath={session.remoteHome}
-            onOpenFile={openLogTab}
+            onOpenEdit={openEditTab}
+            onOpenTail={openLogTab}
           />
         ) : (
           <aside className="sidebar">
@@ -162,8 +203,8 @@ export default function App(): JSX.Element {
               <span>Remote</span>
             </div>
             <div className="tree-empty">
-              Connect with a Host alias from your local <code>~/.ssh/config</code>.
-              ProxyJump / ProxyCommand are honored via system OpenSSH.
+              Connect with a Host alias from your local <code>~/.ssh/config</code>
+              . ProxyJump / ProxyCommand are honored via system OpenSSH.
             </div>
           </aside>
         )}
@@ -185,8 +226,8 @@ export default function App(): JSX.Element {
                   keys, and agent — including jump boxes.
                 </p>
                 <p>
-                  After connect, expand the remote home tree and double-click a
-                  log to live-tail with <code>tail -n 2000 -F</code>.
+                  Double-click a text file to edit (SFTP save). Log-like names
+                  open as live-tail; right-click for either.
                 </p>
               </div>
             )}
@@ -195,35 +236,58 @@ export default function App(): JSX.Element {
                 <h1>{session.hostAlias}</h1>
                 <p>
                   Tree root is remote <code>{session.remoteHome}</code>. Open a
-                  file to start a live tail tab.
+                  file to edit, or live-tail a log.
                 </p>
               </div>
             )}
             {session &&
-              tabs.map((tab) =>
-                tab.kind === 'log' ? (
-                  <div
-                    key={tab.id}
-                    style={{
-                      display: tab.id === activeTabId ? 'flex' : 'none',
-                      flex: 1,
-                      minHeight: 0,
-                      flexDirection: 'column'
-                    }}
-                  >
+              tabs.map((tab) => (
+                <div
+                  key={tab.id}
+                  style={{
+                    display: tab.id === activeTabId ? 'flex' : 'none',
+                    flex: 1,
+                    minHeight: 0,
+                    flexDirection: 'column'
+                  }}
+                >
+                  {tab.kind === 'log' ? (
                     <LogView
                       sessionId={session.sessionId}
                       path={tab.path}
                       active={tab.id === activeTabId}
                     />
-                  </div>
-                ) : null
-              )}
+                  ) : (
+                    <FileEditor
+                      sessionId={session.sessionId}
+                      path={tab.path}
+                      active={tab.id === activeTabId}
+                      onDirtyChange={(dirty) => setTabDirty(tab.id, dirty)}
+                      onLiveTail={() =>
+                        openLogTab({
+                          name: basename(tab.path),
+                          path: tab.path,
+                          type: '-',
+                          size: 0,
+                          modifyTime: 0,
+                          accessTime: 0,
+                          isDirectory: false,
+                          isFile: true,
+                          isSymlink: false
+                        })
+                      }
+                    />
+                  )}
+                </div>
+              ))}
           </div>
         </section>
       </div>
 
-      <MicroTerminal sessionId={session?.sessionId ?? null} forceOpen={authOpen} />
+      <MicroTerminal
+        sessionId={session?.sessionId ?? null}
+        forceOpen={authOpen}
+      />
     </div>
   )
 }

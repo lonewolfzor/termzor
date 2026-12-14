@@ -2,6 +2,7 @@ import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type {
   AuthPromptEvent,
   ConnectProgressEvent,
+  OpenRemoteFileResult,
   SessionInfo,
   TailChunk,
   TailEnded,
@@ -39,6 +40,19 @@ const api: TermzorApi = {
       sessionId,
       remotePath,
       maxBytes
+    ),
+  openRemoteFile: (sessionId, remotePath) =>
+    ipcRenderer.invoke(
+      'termzor:openRemoteFile',
+      sessionId,
+      remotePath
+    ) as Promise<OpenRemoteFileResult>,
+  saveRemoteFile: (sessionId, remotePath, content) =>
+    ipcRenderer.invoke(
+      'termzor:saveRemoteFile',
+      sessionId,
+      remotePath,
+      content
     ),
   startTail: (sessionId, remotePath) =>
     ipcRenderer.invoke('termzor:startTail', sessionId, remotePath),

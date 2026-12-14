@@ -8,7 +8,14 @@ import {
   type ResolvedSshConfig
 } from './config'
 import { openProxySock } from './proxy-sock'
-import { listDir, readFileUtf8, realpath } from './sftp'
+import type { OpenRemoteFileResult } from '../../shared/types'
+import {
+  listDir,
+  openRemoteTextFile,
+  readFileUtf8,
+  realpath,
+  writeRemoteTextFile
+} from './sftp'
 import { startRemoteTail, type TailHandle } from './tail'
 
 export type SessionEvents = {
@@ -268,6 +275,19 @@ export class SshSession {
   ): Promise<string> {
     this.assertReady()
     return readFileUtf8(this.sftp!, remotePath, maxBytes)
+  }
+
+  async openRemoteFile(remotePath: string): Promise<OpenRemoteFileResult> {
+    this.assertReady()
+    return openRemoteTextFile(this.sftp!, remotePath)
+  }
+
+  async saveRemoteFile(
+    remotePath: string,
+    content: string
+  ): Promise<{ bytesWritten: number }> {
+    this.assertReady()
+    return writeRemoteTextFile(this.sftp!, remotePath, content)
   }
 
   startTail(

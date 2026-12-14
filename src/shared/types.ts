@@ -56,6 +56,13 @@ export interface ConnectProgressEvent {
   message?: string
 }
 
+export interface OpenRemoteFileResult {
+  path: string
+  content: string
+  size: number
+  mtimeMs: number
+}
+
 export interface TermzorApi {
   parseTarget: (raw: string) => Promise<{ hostAlias: string }>
   connect: (rawTarget: string) => Promise<SessionInfo>
@@ -66,6 +73,15 @@ export interface TermzorApi {
     remotePath: string,
     maxBytes?: number
   ) => Promise<string>
+  openRemoteFile: (
+    sessionId: string,
+    remotePath: string
+  ) => Promise<OpenRemoteFileResult>
+  saveRemoteFile: (
+    sessionId: string,
+    remotePath: string,
+    content: string
+  ) => Promise<{ bytesWritten: number }>
   startTail: (sessionId: string, remotePath: string) => Promise<{ tailId: string }>
   stopTail: (sessionId: string, tailId: string) => Promise<void>
   respondAuth: (sessionId: string, response: string) => Promise<void>

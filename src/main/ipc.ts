@@ -97,6 +97,20 @@ export function registerIpc(): void {
   )
 
   ipcMain.handle(
+    'termzor:openRemoteFile',
+    async (_e, sessionId: string, remotePath: string) => {
+      return mustSession(sessionId).openRemoteFile(remotePath)
+    }
+  )
+
+  ipcMain.handle(
+    'termzor:saveRemoteFile',
+    async (_e, sessionId: string, remotePath: string, content: string) => {
+      return mustSession(sessionId).saveRemoteFile(remotePath, content)
+    }
+  )
+
+  ipcMain.handle(
     'termzor:startTail',
     async (_e, sessionId: string, remotePath: string) => {
       const session = mustSession(sessionId)

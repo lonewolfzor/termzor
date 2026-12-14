@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { RemoteDirEntry } from '../../../shared/types'
+import { isLikelyLogPath } from '../lib/files'
 
 interface TreeNodeProps {
   sessionId: string
@@ -7,7 +8,16 @@ interface TreeNodeProps {
   depth: number
   selectedPath: string | null
   onSelect: (entry: RemoteDirEntry) => void
-  onOpenFile: (entry: RemoteDirEntry) => void
+  onOpenEdit: (entry: RemoteDirEntry) => void
+  onOpenTail: (entry: RemoteDirEntry) => void
+  contextMenu: ContextMenuState | null
+  setContextMenu: (menu: ContextMenuState | null) => void
+}
+
+interface ContextMenuState {
+  x: number
+  y: number
+  entry: RemoteDirEntry
 }
 
 function TreeNode({
@@ -16,7 +26,10 @@ function TreeNode({
   depth,
   selectedPath,
   onSelect,
-  onOpenFile
+  onOpenEdit,
+  onOpenTail,
+  contextMenu,
+  setContextMenu
 }: TreeNodeProps): JSX.Element {
   const [expanded, setExpanded] = useState(false)
   const [children, setChildren] = useState<RemoteDirEntry[] | null>(null)
@@ -53,7 +66,8 @@ function TreeNode({
       void toggle()
       return
     }
-    onOpenFile(entry)
+    if (isLikelyLogPath(entry.path)) onOpenTail(entry)
+    else onOpenEdit(entry)
   }
 
   return (
@@ -63,6 +77,12 @@ function TreeNode({
         style={{ paddingLeft: 8 + depth * 14 }}
         onClick={() => onSelect(entry)}
         onDoubleClick={onDoubleClick}
+        onContextMenu={(e) => {
+          if (entry.isDirectory) return
+          e.preventDefault()
+          onSelect(entry)
+          setContextMenu({ x: e.clientX, y: e.clientY, entry })
+        }}
       >
         <button
           type="button"
@@ -108,7 +128,10 @@ function TreeNode({
               depth={depth + 1}
               selectedPath={selectedPath}
               onSelect={onSelect}
-              onOpenFile={onOpenFile}
+              onOpenEdit={onOpenEdit}
+              onOpenTail={onOpenTail}
+              contextMenu={contextMenu}
+              setContextMenu={setContextMenu}
             />
           ))}
         </div>
@@ -120,19 +143,22 @@ function TreeNode({
 interface FileTreeProps {
   sessionId: string
   rootPath: string
-  onOpenFile: (entry: RemoteDirEntry) => void
+  onOpenEdit: (entry: RemoteDirEntry) => void
+  onOpenTail: (entry: RemoteDirEntry) => void
 }
 
 export default function FileTree({
   sessionId,
   rootPath,
-  onOpenFile
+  onOpenEdit,
+  onOpenTail
 }: FileTreeProps): JSX.Element {
   const [entries, setEntries] = useState<RemoteDirEntry[]>([])
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
+  const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -157,6 +183,20 @@ export default function FileTree({
     }
   }, [sessionId, rootPath, tick])
 
+  useEffect(() => {
+    if (!contextMenu) return
+    const close = (): void => setContextMenu(null)
+    window.addEventListener('click', close)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') close()
+    })
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('scroll', close, true)
+    }
+  }, [contextMenu])
+
   return (
     <div className="sidebar">
       <div className="sidebar-header">
@@ -171,7 +211,11 @@ export default function FileTree({
       </div>
       <div className="tree">
         {loading && <div className="tree-empty">Loading tree…</div>}
-        {error && <div className="tree-empty" style={{ color: 'var(--danger)' }}>{error}</div>}
+        {error && (
+          <div className="tree-empty" style={{ color: 'var(--danger)' }}>
+            {error}
+          </div>
+        )}
         {!loading && !error && entries.length === 0 && (
           <div className="tree-empty">Empty directory.</div>
         )}
@@ -183,10 +227,42 @@ export default function FileTree({
             depth={0}
             selectedPath={selectedPath}
             onSelect={(e) => setSelectedPath(e.path)}
-            onOpenFile={onOpenFile}
+            onOpenEdit={onOpenEdit}
+            onOpenTail={onOpenTail}
+            contextMenu={contextMenu}
+            setContextMenu={setContextMenu}
           />
         ))}
       </div>
+      <div className="tree-hint">
+        Double-click: edit text · logs open as live-tail. Right-click for either.
+      </div>
+      {contextMenu && (
+        <div
+          className="tree-context-menu"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onOpenEdit(contextMenu.entry)
+              setContextMenu(null)
+            }}
+          >
+            Open / edit
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onOpenTail(contextMenu.entry)
+              setContextMenu(null)
+            }}
+          >
+            Live tail
+          </button>
+        </div>
+      )}
     </div>
   )
 }
