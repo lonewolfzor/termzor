@@ -29,7 +29,7 @@ npm run dev
    tail -n 2000 -F -- <path>
    ```
 
-5. Live-tail highlights **ERROR**, **WARN** / **WARNING**, **INFO**, and **DEBUG**. Add extra tokens in the toolbar **Highlight** field (comma-separated; saved in `localStorage`).
+5. Live-tail highlighting: open the toolbar **Highlight** menu for a rules table (keyword, case-sensitive, color, enable/disable, add/remove). Defaults include ERROR/WARN/WARNING/INFO/DEBUG; rules persist in `localStorage`. Matched lines show a **Copy** control; click to select, Shift/⌘-click to multi-select, then **Copy N selected** or ⌘/Ctrl+C.
 
 Auth/passphrase prompts appear in the **micro-terminal** dock at the bottom.
 

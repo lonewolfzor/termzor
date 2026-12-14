@@ -1,10 +1,20 @@
-import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  buildRules,
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent
+} from 'react'
+import {
   highlightLine,
-  loadCustomKeywords,
-  saveCustomKeywords,
+  highlightStyle,
+  lineMatchesRules,
+  loadHighlightRules,
+  saveHighlightRules,
+  type HighlightRule
 } from '../lib/highlight'
+import HighlightRulesMenu from './HighlightRulesMenu'
 
 interface LogViewProps {
   sessionId: string
@@ -15,26 +25,82 @@ interface LogViewProps {
 const MAX_LINES = 8_000
 const MAX_CHARS = 2_000_000
 
+async function writeClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    try {
+      const ta = document.createElement('textarea')
+      ta.value = text
+      ta.style.position = 'fixed'
+      ta.style.left = '-9999px'
+      document.body.appendChild(ta)
+      ta.select()
+      const ok = document.execCommand('copy')
+      document.body.removeChild(ta)
+      return ok
+    } catch {
+      return false
+    }
+  }
+}
+
 const LineRow = memo(function LineRow({
   line,
-  rules
+  index,
+  rules,
+  matched,
+  selected,
+  onSelect,
+  onCopy
 }: {
   line: string
-  rules: ReturnType<typeof buildRules>
+  index: number
+  rules: HighlightRule[]
+  matched: boolean
+  selected: boolean
+  onSelect: (index: number, event: ReactMouseEvent) => void
+  onCopy: (index: number) => void
 }): JSX.Element {
   const segments = highlightLine(line, rules)
   return (
-    <div className="log-line">
-      {segments.map((seg, i) =>
-        seg.kind ? (
-          <span key={i} className={`log-hl log-hl-${seg.kind}`}>
-            {seg.text}
-          </span>
-        ) : (
-          <span key={i}>{seg.text}</span>
-        )
+    <div
+      className={`log-line${matched ? ' matched' : ''}${selected ? ' selected' : ''}`}
+      data-line-index={index}
+      onClick={(e) => {
+        if (!matched) return
+        onSelect(index, e)
+      }}
+      role={matched ? 'option' : undefined}
+      aria-selected={matched ? selected : undefined}
+      title={matched ? 'Click to select · use Copy or ⌘/Ctrl+C' : undefined}
+    >
+      <div className="log-line-text">
+        {segments.map((seg, i) =>
+          seg.color ? (
+            <span key={i} className="log-hl" style={highlightStyle(seg.color)}>
+              {seg.text}
+            </span>
+          ) : (
+            <span key={i}>{seg.text}</span>
+          )
+        )}
+        {line.length === 0 ? '\n' : null}
+      </div>
+      {matched && (
+        <button
+          type="button"
+          className="log-line-copy"
+          title="Copy this line"
+          onClick={(e) => {
+            e.stopPropagation()
+            onCopy(index)
+          }}
+        >
+          Copy
+        </button>
       )}
-      {line.length === 0 ? '\n' : null}
     </div>
   )
 })
@@ -47,19 +113,74 @@ export default function LogView({
   const [lines, setLines] = useState<string[]>([])
   const [status, setStatus] = useState('starting tail…')
   const [follow, setFollow] = useState(true)
-  const [customInput, setCustomInput] = useState(() =>
-    loadCustomKeywords().join(', ')
-  )
-  const [customKeywords, setCustomKeywords] = useState<string[]>(() =>
-    loadCustomKeywords()
-  )
+  const [rules, setRules] = useState<HighlightRule[]>(() => loadHighlightRules())
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [selected, setSelected] = useState<Set<number>>(() => new Set())
+  const [copyFlash, setCopyFlash] = useState<string | null>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
   const tailIdRef = useRef<string | null>(null)
   const pendingRef = useRef('')
   const rafRef = useRef<number | null>(null)
   const incompleteRef = useRef('')
+  const lastClickedRef = useRef<number | null>(null)
+  const selectedRef = useRef(selected)
+  const linesRef = useRef(lines)
+  selectedRef.current = selected
+  linesRef.current = lines
 
-  const rules = useMemo(() => buildRules(customKeywords), [customKeywords])
+  const activeRules = useMemo(
+    () => rules.filter((r) => r.enabled && r.keyword.trim()),
+    [rules]
+  )
+
+  const matchFlags = useMemo(
+    () => lines.map((line) => lineMatchesRules(line, activeRules)),
+    [lines, activeRules]
+  )
+
+  const onRulesChange = (next: HighlightRule[]): void => {
+    setRules(next)
+    saveHighlightRules(next)
+  }
+
+  const flash = (message: string): void => {
+    setCopyFlash(message)
+    window.setTimeout(() => setCopyFlash(null), 1200)
+  }
+
+  const copyIndices = async (indices: number[]): Promise<void> => {
+    const unique = [...new Set(indices)].sort((a, b) => a - b)
+    const text = unique
+      .map((i) => linesRef.current[i])
+      .filter((line): line is string => typeof line === 'string')
+      .join('\n')
+    if (!text) return
+    const ok = await writeClipboard(text)
+    flash(ok ? `Copied ${unique.length} line${unique.length === 1 ? '' : 's'}` : 'Copy failed')
+  }
+
+  const onSelectLine = (index: number, event: ReactMouseEvent): void => {
+    setFollow(false)
+    setSelected((prev) => {
+      const next = new Set(prev)
+      if (event.shiftKey && lastClickedRef.current != null) {
+        const from = Math.min(lastClickedRef.current, index)
+        const to = Math.max(lastClickedRef.current, index)
+        if (!(event.metaKey || event.ctrlKey)) next.clear()
+        for (let i = from; i <= to; i++) {
+          if (matchFlags[i]) next.add(i)
+        }
+      } else if (event.metaKey || event.ctrlKey) {
+        if (next.has(index)) next.delete(index)
+        else next.add(index)
+      } else {
+        next.clear()
+        next.add(index)
+      }
+      return next
+    })
+    lastClickedRef.current = index
+  }
 
   const flushPending = (): void => {
     rafRef.current = null
@@ -74,11 +195,11 @@ export default function LogView({
     if (parts.length === 0) return
 
     setLines((prev) => {
-      let next = prev.length === 0 ? parts : prev.concat(parts)
+      const grown = prev.length === 0 ? parts : prev.concat(parts)
+      let next = grown
       if (next.length > MAX_LINES) {
         next = next.slice(next.length - MAX_LINES)
       }
-      // Soft char cap: drop from the front in chunks if needed
       let chars = 0
       for (let i = next.length - 1; i >= 0; i--) {
         chars += next[i].length + 1
@@ -86,6 +207,13 @@ export default function LogView({
           next = next.slice(i + 1)
           break
         }
+      }
+      if (next.length < grown.length) {
+        // Buffer trimmed from the front — selection indices are stale.
+        queueMicrotask(() => {
+          setSelected((sel) => (sel.size === 0 ? sel : new Set()))
+          lastClickedRef.current = null
+        })
       }
       return next
     })
@@ -102,6 +230,8 @@ export default function LogView({
     if (!active) return
     let cancelled = false
     setLines([])
+    setSelected(new Set())
+    lastClickedRef.current = null
     incompleteRef.current = ''
     pendingRef.current = ''
     setStatus('starting tail…')
@@ -132,7 +262,6 @@ export default function LogView({
     const offEnded = window.termzor.onTailEnded((event) => {
       if (event.sessionId !== sessionId) return
       if (tailIdRef.current && event.tailId !== tailIdRef.current) return
-      // Flush any buffered text including a trailing incomplete line
       if (rafRef.current != null) {
         cancelAnimationFrame(rafRef.current)
         flushPending()
@@ -171,14 +300,24 @@ export default function LogView({
     bodyRef.current.scrollTop = bodyRef.current.scrollHeight
   }, [lines, follow])
 
-  const applyCustom = (): void => {
-    const next = customInput
-      .split(/[,;\n]+/)
-      .map((s) => s.trim())
-      .filter(Boolean)
-    setCustomKeywords(next)
-    saveCustomKeywords(next)
-  }
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== 'c') {
+        return
+      }
+      const sel = selectedRef.current
+      if (sel.size === 0) return
+      // Prefer our selection over native when highlighted lines are selected
+      const native = window.getSelection()?.toString()
+      if (native && native.length > 0) return
+      event.preventDefault()
+      void copyIndices([...sel])
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const selectedCount = selected.size
 
   return (
     <div className="log-view">
@@ -187,44 +326,56 @@ export default function LogView({
           {path}
         </span>
         <span>{status}</span>
-        <label className="log-custom">
-          <span>Highlight</span>
-          <input
-            value={customInput}
-            onChange={(e) => setCustomInput(e.target.value)}
-            onBlur={applyCustom}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') applyCustom()
-            }}
-            placeholder="custom, keywords"
-            spellCheck={false}
-            title="Comma-separated custom keywords (plus ERROR/WARN/INFO/DEBUG)"
+        <div className="log-toolbar-right">
+          {selectedCount > 0 && (
+            <button
+              type="button"
+              className="secondary log-copy-selected"
+              onClick={() => void copyIndices([...selected])}
+            >
+              Copy {selectedCount} selected
+            </button>
+          )}
+          {copyFlash && <span className="log-copy-flash">{copyFlash}</span>}
+          <HighlightRulesMenu
+            open={menuOpen}
+            onOpenChange={setMenuOpen}
+            rules={rules}
+            onChange={onRulesChange}
           />
-        </label>
-        <label className="log-follow">
-          <input
-            type="checkbox"
-            checked={follow}
-            onChange={(e) => setFollow(e.target.checked)}
-          />
-          Follow
-        </label>
+          <label className="log-follow">
+            <input
+              type="checkbox"
+              checked={follow}
+              onChange={(e) => setFollow(e.target.checked)}
+            />
+            Follow
+          </label>
+        </div>
       </div>
-      <div className="log-body" ref={bodyRef} role="log" aria-live="polite">
+      <div
+        className="log-body"
+        ref={bodyRef}
+        role="log"
+        aria-live="polite"
+        aria-multiselectable="true"
+      >
         {lines.length === 0 ? (
           <div className="log-line log-line-empty"> </div>
         ) : (
           lines.map((line, index) => (
-            <LineRow key={index} line={line} rules={rules} />
+            <LineRow
+              key={index}
+              index={index}
+              line={line}
+              rules={activeRules}
+              matched={matchFlags[index]}
+              selected={selected.has(index)}
+              onSelect={onSelectLine}
+              onCopy={(i) => void copyIndices([i])}
+            />
           ))
         )}
-      </div>
-      <div className="log-legend" title="Built-in level colors">
-        <span className="log-hl log-hl-error">ERROR</span>
-        <span className="log-hl log-hl-warn">WARN</span>
-        <span className="log-hl log-hl-info">INFO</span>
-        <span className="log-hl log-hl-debug">DEBUG</span>
-        <span className="log-hl log-hl-custom">custom</span>
       </div>
     </div>
   )
