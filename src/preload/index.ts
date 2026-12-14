@@ -54,6 +54,8 @@ const api: TermzorApi = {
       remotePath,
       content
     ),
+  saveLocalFile: (defaultName, content) =>
+    ipcRenderer.invoke('termzor:saveLocalFile', defaultName, content),
   startTail: (sessionId, remotePath) =>
     ipcRenderer.invoke('termzor:startTail', sessionId, remotePath),
   stopTail: (sessionId, tailId) =>

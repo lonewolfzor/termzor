@@ -1,4 +1,5 @@
-import { ipcMain, BrowserWindow } from 'electron'
+import { writeFile } from 'node:fs/promises'
+import { ipcMain, BrowserWindow, dialog } from 'electron'
 import type {
   ConnectProgressEvent,
   SessionInfo,
@@ -107,6 +108,29 @@ export function registerIpc(): void {
     'termzor:saveRemoteFile',
     async (_e, sessionId: string, remotePath: string, content: string) => {
       return mustSession(sessionId).saveRemoteFile(remotePath, content)
+    }
+  )
+
+  ipcMain.handle(
+    'termzor:saveLocalFile',
+    async (event, defaultName: string, content: string) => {
+      const win = BrowserWindow.fromWebContents(event.sender)
+      const options: Electron.SaveDialogOptions = {
+        title: 'Save log snippet',
+        defaultPath: defaultName || 'termzor-snippet.log',
+        filters: [
+          { name: 'Log / text', extensions: ['log', 'txt'] },
+          { name: 'All files', extensions: ['*'] }
+        ]
+      }
+      const result = win
+        ? await dialog.showSaveDialog(win, options)
+        : await dialog.showSaveDialog(options)
+      if (result.canceled || !result.filePath) {
+        return { canceled: true as const }
+      }
+      await writeFile(result.filePath, content, 'utf8')
+      return { canceled: false as const, filePath: result.filePath }
     }
   )
 

@@ -193,6 +193,7 @@ export default function App(): JSX.Element {
         {session ? (
           <FileTree
             sessionId={session.sessionId}
+            hostKey={session.hostAlias || session.target}
             rootPath={session.remoteHome}
             onOpenEdit={openEditTab}
             onOpenTail={openLogTab}

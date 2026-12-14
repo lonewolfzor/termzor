@@ -82,6 +82,10 @@ export interface TermzorApi {
     remotePath: string,
     content: string
   ) => Promise<{ bytesWritten: number }>
+  saveLocalFile: (
+    defaultName: string,
+    content: string
+  ) => Promise<{ canceled: boolean; filePath?: string }>
   startTail: (sessionId: string, remotePath: string) => Promise<{ tailId: string }>
   stopTail: (sessionId: string, tailId: string) => Promise<void>
   respondAuth: (sessionId: string, response: string) => Promise<void>

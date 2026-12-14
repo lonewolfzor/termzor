@@ -117,6 +117,7 @@ export default function LogView({
   const [menuOpen, setMenuOpen] = useState(false)
   const [selected, setSelected] = useState<Set<number>>(() => new Set())
   const [copyFlash, setCopyFlash] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
   const bodyRef = useRef<HTMLDivElement>(null)
   const tailIdRef = useRef<string | null>(null)
   const pendingRef = useRef('')
@@ -157,6 +158,64 @@ export default function LogView({
     if (!text) return
     const ok = await writeClipboard(text)
     flash(ok ? `Copied ${unique.length} line${unique.length === 1 ? '' : 's'}` : 'Copy failed')
+  }
+
+  const snippetForSave = (): { text: string; label: string } | null => {
+    const sel = selectedRef.current
+    if (sel.size > 0) {
+      const unique = [...sel].sort((a, b) => a - b)
+      const text = unique
+        .map((i) => linesRef.current[i])
+        .filter((line): line is string => typeof line === 'string')
+        .join('\n')
+      if (text) {
+        return {
+          text: text.endsWith('\n') ? text : `${text}\n`,
+          label: `${unique.length} selected line${unique.length === 1 ? '' : 's'}`
+        }
+      }
+    }
+    const native = window.getSelection()?.toString()
+    if (native && native.trim()) {
+      return {
+        text: native.endsWith('\n') ? native : `${native}\n`,
+        label: 'selection'
+      }
+    }
+    const all = linesRef.current.join('\n')
+    if (!all) return null
+    return {
+      text: all.endsWith('\n') ? all : `${all}\n`,
+      label: `${linesRef.current.length} buffered line${linesRef.current.length === 1 ? '' : 's'}`
+    }
+  }
+
+  const defaultSaveName = (): string => {
+    const base = path.split('/').filter(Boolean).pop() || 'log'
+    const safe = base.replace(/[^\w.-]+/g, '_')
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+    return `${safe}-${stamp}.log`
+  }
+
+  const saveToDisk = async (): Promise<void> => {
+    const snippet = snippetForSave()
+    if (!snippet || saving) return
+    setSaving(true)
+    try {
+      const result = await window.termzor.saveLocalFile(
+        defaultSaveName(),
+        snippet.text
+      )
+      if (result.canceled) {
+        flash('Save canceled')
+      } else {
+        flash(`Saved ${snippet.label}`)
+      }
+    } catch (err) {
+      flash(err instanceof Error ? err.message : 'Save failed')
+    } finally {
+      setSaving(false)
+    }
   }
 
   const onSelectLine = (index: number, event: ReactMouseEvent): void => {
@@ -336,6 +395,19 @@ export default function LogView({
               Copy {selectedCount} selected
             </button>
           )}
+          <button
+            type="button"
+            className="secondary"
+            disabled={saving || lines.length === 0}
+            title={
+              selectedCount > 0
+                ? `Save ${selectedCount} selected line${selectedCount === 1 ? '' : 's'} to disk`
+                : 'Save buffer (or text selection) to a local file'
+            }
+            onClick={() => void saveToDisk()}
+          >
+            {saving ? 'Saving…' : 'Save to disk'}
+          </button>
           {copyFlash && <span className="log-copy-flash">{copyFlash}</span>}
           <HighlightRulesMenu
             open={menuOpen}

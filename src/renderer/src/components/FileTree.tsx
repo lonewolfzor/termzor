@@ -1,12 +1,14 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { RemoteDirEntry } from '../../../shared/types'
 import { isLikelyLogPath } from '../lib/files'
+import PathBookmarks from './PathBookmarks'
 
 interface TreeNodeProps {
   sessionId: string
   entry: RemoteDirEntry
   depth: number
   selectedPath: string | null
+  revealPath: string | null
   onSelect: (entry: RemoteDirEntry) => void
   onOpenEdit: (entry: RemoteDirEntry) => void
   onOpenTail: (entry: RemoteDirEntry) => void
@@ -20,11 +22,18 @@ interface ContextMenuState {
   entry: RemoteDirEntry
 }
 
+function isUnderPath(dirPath: string, targetPath: string): boolean {
+  if (dirPath === targetPath) return true
+  const prefix = dirPath.endsWith('/') ? dirPath : `${dirPath}/`
+  return targetPath.startsWith(prefix)
+}
+
 function TreeNode({
   sessionId,
   entry,
   depth,
   selectedPath,
+  revealPath,
   onSelect,
   onOpenEdit,
   onOpenTail,
@@ -35,6 +44,7 @@ function TreeNode({
   const [children, setChildren] = useState<RemoteDirEntry[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const rowRef = useRef<HTMLDivElement>(null)
 
   const loadChildren = useCallback(async () => {
     if (!entry.isDirectory && !entry.isSymlink) return
@@ -51,15 +61,34 @@ function TreeNode({
     }
   }, [entry.isDirectory, entry.isSymlink, entry.path, sessionId])
 
+  const expand = useCallback(async (): Promise<void> => {
+    if (!entry.isDirectory && !entry.isSymlink) return
+    setExpanded(true)
+    if (children === null) await loadChildren()
+  }, [children, entry.isDirectory, entry.isSymlink, loadChildren])
+
   const toggle = async (): Promise<void> => {
     if (!entry.isDirectory && !entry.isSymlink) return
     if (expanded) {
       setExpanded(false)
       return
     }
-    setExpanded(true)
-    if (children === null) await loadChildren()
+    await expand()
   }
+
+  // Expand ancestors when revealing a bookmark path.
+  useEffect(() => {
+    if (!revealPath) return
+    if (!entry.isDirectory && !entry.isSymlink) return
+    if (!isUnderPath(entry.path, revealPath)) return
+    if (entry.path === revealPath) return
+    void expand()
+  }, [revealPath, entry.isDirectory, entry.isSymlink, entry.path, expand])
+
+  useEffect(() => {
+    if (selectedPath !== entry.path) return
+    rowRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  }, [selectedPath, entry.path])
 
   const onDoubleClick = (): void => {
     if (entry.isDirectory || entry.isSymlink) {
@@ -73,6 +102,7 @@ function TreeNode({
   return (
     <div className="tree-node">
       <div
+        ref={rowRef}
         className={`tree-row${selectedPath === entry.path ? ' active' : ''}`}
         style={{ paddingLeft: 8 + depth * 14 }}
         onClick={() => onSelect(entry)}
@@ -127,6 +157,7 @@ function TreeNode({
               entry={child}
               depth={depth + 1}
               selectedPath={selectedPath}
+              revealPath={revealPath}
               onSelect={onSelect}
               onOpenEdit={onOpenEdit}
               onOpenTail={onOpenTail}
@@ -142,6 +173,7 @@ function TreeNode({
 
 interface FileTreeProps {
   sessionId: string
+  hostKey: string
   rootPath: string
   onOpenEdit: (entry: RemoteDirEntry) => void
   onOpenTail: (entry: RemoteDirEntry) => void
@@ -149,12 +181,14 @@ interface FileTreeProps {
 
 export default function FileTree({
   sessionId,
+  hostKey,
   rootPath,
   onOpenEdit,
   onOpenTail
 }: FileTreeProps): JSX.Element {
   const [entries, setEntries] = useState<RemoteDirEntry[]>([])
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
+  const [revealPath, setRevealPath] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [tick, setTick] = useState(0)
@@ -164,6 +198,7 @@ export default function FileTree({
     let cancelled = false
     setLoading(true)
     setError(null)
+    setRevealPath(null)
     void window.termzor
       .listDir(sessionId, rootPath)
       .then((list) => {
@@ -197,6 +232,11 @@ export default function FileTree({
     }
   }, [contextMenu])
 
+  const jumpToPath = (path: string): void => {
+    setSelectedPath(path)
+    setRevealPath(path)
+  }
+
   return (
     <div className="sidebar">
       <div className="sidebar-header">
@@ -226,7 +266,11 @@ export default function FileTree({
             entry={entry}
             depth={0}
             selectedPath={selectedPath}
-            onSelect={(e) => setSelectedPath(e.path)}
+            revealPath={revealPath}
+            onSelect={(e) => {
+              setSelectedPath(e.path)
+              setRevealPath(null)
+            }}
             onOpenEdit={onOpenEdit}
             onOpenTail={onOpenTail}
             contextMenu={contextMenu}
@@ -237,6 +281,12 @@ export default function FileTree({
       <div className="tree-hint">
         Double-click: edit text · logs open as live-tail. Right-click for either.
       </div>
+      <PathBookmarks
+        hostKey={hostKey}
+        selectedPath={selectedPath}
+        rootPath={rootPath}
+        onJump={jumpToPath}
+      />
       {contextMenu && (
         <div
           className="tree-context-menu"
