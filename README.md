@@ -30,8 +30,9 @@ npm run dev
    - Right-click any file → **Open / edit** or **Live tail**. Editor tabs have a **Live tail** button too.
 
 5. Live-tail highlighting: open the toolbar **Highlight** menu for a rules table (keyword, case-sensitive, color, enable/disable, add/remove). Defaults include ERROR/WARN/WARNING/INFO/DEBUG; rules persist in `localStorage`. Matched lines show a **Copy** control; click to select, Shift/⌘-click to multi-select, then **Copy N selected** or ⌘/Ctrl+C.
-6. **Save to disk** on a live-tail tab writes selected lines (else text selection, else the buffer) via a native save dialog.
-7. **Shortcuts** under the left tree: bookmark common remote paths (per Host, `localStorage`). Click a shortcut to expand/jump the tree to that path.
+6. **Filter** bar under the live-tail toolbar: type to show only matching lines (optional **Regex** / **Aa**). **Clear** or Esc resets. Copy/save operate on selection first; otherwise save exports the filtered view.
+7. **Save to disk** on a live-tail tab writes selected lines (else text selection, else filtered/buffer) via a native save dialog.
+8. **Shortcuts** under the left tree: bookmark common remote paths (per Host, `localStorage`). Click a shortcut to expand/jump the tree to that path.
 
 Auth/passphrase prompts appear in the **micro-terminal** dock at the bottom.
 
@@ -90,7 +91,6 @@ Jump-aware connect needs a working OpenSSH client and network path to the bastio
 
 **Deferred**
 
-- Rich log search / filter / highlighting
 - Drag-and-drop SFTP transfers
 - journald / Docker log sources
 - Full interactive shell / TUI

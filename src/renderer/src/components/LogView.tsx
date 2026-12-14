@@ -14,6 +14,7 @@ import {
   saveHighlightRules,
   type HighlightRule
 } from '../lib/highlight'
+import { compileLogFilter, type LogFilter } from '../lib/logFilter'
 import HighlightRulesMenu from './HighlightRulesMenu'
 
 interface LogViewProps {
@@ -118,7 +119,13 @@ export default function LogView({
   const [selected, setSelected] = useState<Set<number>>(() => new Set())
   const [copyFlash, setCopyFlash] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
+  const [filter, setFilter] = useState<LogFilter>({
+    query: '',
+    regex: false,
+    caseSensitive: false
+  })
   const bodyRef = useRef<HTMLDivElement>(null)
+  const filterInputRef = useRef<HTMLInputElement>(null)
   const tailIdRef = useRef<string | null>(null)
   const pendingRef = useRef('')
   const rafRef = useRef<number | null>(null)
@@ -139,9 +146,29 @@ export default function LogView({
     [lines, activeRules]
   )
 
+  const compiledFilter = useMemo(() => compileLogFilter(filter), [filter])
+
+  const visibleIndices = useMemo(() => {
+    if (!compiledFilter.active) {
+      return lines.map((_, index) => index)
+    }
+    return lines.reduce<number[]>((acc, line, index) => {
+      if (compiledFilter.test(line)) acc.push(index)
+      return acc
+    }, [])
+  }, [lines, compiledFilter])
+
+  const filterActive = compiledFilter.active
+  const visibleCount = visibleIndices.length
+
   const onRulesChange = (next: HighlightRule[]): void => {
     setRules(next)
     saveHighlightRules(next)
+  }
+
+  const clearFilter = (): void => {
+    setFilter({ query: '', regex: false, caseSensitive: false })
+    filterInputRef.current?.focus()
   }
 
   const flash = (message: string): void => {
@@ -182,6 +209,18 @@ export default function LogView({
         label: 'selection'
       }
     }
+    // When filtering, export what's on screen (matching lines), not the full buffer.
+    if (compiledFilter.active && !compiledFilter.error) {
+      const filtered = visibleIndices
+        .map((i) => linesRef.current[i])
+        .filter((line): line is string => typeof line === 'string')
+      if (filtered.length === 0) return null
+      const text = filtered.join('\n')
+      return {
+        text: text.endsWith('\n') ? text : `${text}\n`,
+        label: `${filtered.length} filtered line${filtered.length === 1 ? '' : 's'}`
+      }
+    }
     const all = linesRef.current.join('\n')
     if (!all) return null
     return {
@@ -220,6 +259,7 @@ export default function LogView({
 
   const onSelectLine = (index: number, event: ReactMouseEvent): void => {
     setFollow(false)
+    const visible = new Set(visibleIndices)
     setSelected((prev) => {
       const next = new Set(prev)
       if (event.shiftKey && lastClickedRef.current != null) {
@@ -227,7 +267,7 @@ export default function LogView({
         const to = Math.max(lastClickedRef.current, index)
         if (!(event.metaKey || event.ctrlKey)) next.clear()
         for (let i = from; i <= to; i++) {
-          if (matchFlags[i]) next.add(i)
+          if (matchFlags[i] && visible.has(i)) next.add(i)
         }
       } else if (event.metaKey || event.ctrlKey) {
         if (next.has(index)) next.delete(index)
@@ -357,7 +397,7 @@ export default function LogView({
   useEffect(() => {
     if (!follow || !bodyRef.current) return
     bodyRef.current.scrollTop = bodyRef.current.scrollHeight
-  }, [lines, follow])
+  }, [lines, follow, visibleCount])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -377,6 +417,10 @@ export default function LogView({
   }, [])
 
   const selectedCount = selected.size
+  const saveDisabled =
+    saving ||
+    lines.length === 0 ||
+    (filterActive && !compiledFilter.error && visibleCount === 0)
 
   return (
     <div className="log-view">
@@ -398,11 +442,13 @@ export default function LogView({
           <button
             type="button"
             className="secondary"
-            disabled={saving || lines.length === 0}
+            disabled={saveDisabled}
             title={
               selectedCount > 0
                 ? `Save ${selectedCount} selected line${selectedCount === 1 ? '' : 's'} to disk`
-                : 'Save buffer (or text selection) to a local file'
+                : filterActive
+                  ? 'Save filtered lines to a local file'
+                  : 'Save buffer (or text selection) to a local file'
             }
             onClick={() => void saveToDisk()}
           >
@@ -425,6 +471,70 @@ export default function LogView({
           </label>
         </div>
       </div>
+      <div className="log-filter">
+        <label className="log-filter-field">
+          <span className="log-filter-label">Filter</span>
+          <input
+            ref={filterInputRef}
+            type="search"
+            value={filter.query}
+            placeholder="Show matching lines…"
+            spellCheck={false}
+            aria-invalid={compiledFilter.error ? true : undefined}
+            onChange={(e) =>
+              setFilter((prev) => ({ ...prev, query: e.target.value }))
+            }
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                clearFilter()
+              }
+            }}
+          />
+        </label>
+        <label className="log-filter-toggle" title="Treat filter as a regular expression">
+          <input
+            type="checkbox"
+            checked={filter.regex}
+            onChange={(e) =>
+              setFilter((prev) => ({ ...prev, regex: e.target.checked }))
+            }
+          />
+          Regex
+        </label>
+        <label className="log-filter-toggle" title="Match exact letter case">
+          <input
+            type="checkbox"
+            checked={filter.caseSensitive}
+            onChange={(e) =>
+              setFilter((prev) => ({
+                ...prev,
+                caseSensitive: e.target.checked
+              }))
+            }
+          />
+          Aa
+        </label>
+        <button
+          type="button"
+          className="secondary"
+          disabled={!filter.query && !filter.regex && !filter.caseSensitive}
+          title="Clear filter (Esc)"
+          onClick={clearFilter}
+        >
+          Clear
+        </button>
+        <span
+          className={`log-filter-count${compiledFilter.error ? ' error' : ''}${filterActive && !compiledFilter.error ? ' active' : ''}`}
+          title={compiledFilter.error ?? undefined}
+        >
+          {compiledFilter.error
+            ? 'Invalid regex'
+            : filterActive
+              ? `${visibleCount} / ${lines.length}`
+              : `${lines.length} lines`}
+        </span>
+      </div>
       <div
         className="log-body"
         ref={bodyRef}
@@ -434,12 +544,21 @@ export default function LogView({
       >
         {lines.length === 0 ? (
           <div className="log-line log-line-empty"> </div>
+        ) : filterActive && visibleCount === 0 ? (
+          <div className="log-filter-empty">
+            {compiledFilter.error
+              ? 'Fix the regex to filter lines.'
+              : 'No matching lines.'}{' '}
+            <button type="button" className="secondary" onClick={clearFilter}>
+              Clear filter
+            </button>
+          </div>
         ) : (
-          lines.map((line, index) => (
+          visibleIndices.map((index) => (
             <LineRow
               key={index}
               index={index}
-              line={line}
+              line={lines[index]}
               rules={activeRules}
               matched={matchFlags[index]}
               selected={selected.has(index)}
