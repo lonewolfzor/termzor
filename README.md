@@ -39,6 +39,29 @@ Auth/passphrase prompts appear in the **micro-terminal** dock at the bottom.
 | `npm run build` | Compile main / preload / renderer → `out/` |
 | `npm run typecheck` | `tsc` for node + web projects |
 | `npm run pack:mac` | electron-builder macOS dir package (optional) |
+| `npm run demo:sshd` | Start local sample OpenSSH host (`Host sample`) |
+| `npm run demo:sshd:stop` | Stop sample sshd + log grower |
+| `npm run demo` | Start sample sshd, then `npm run dev` |
+
+## Local sample host (no jumpbox)
+
+Cloud VMs and CI usually cannot reach a real bastion. Use the bundled **sample** host instead:
+
+```bash
+# once: OpenSSH server package (Linux)
+sudo apt-get install -y openssh-server   # macOS: brew install openssh (or use system sshd)
+
+npm run demo:sshd
+# → listens on 127.0.0.1:2222 as user `sample`
+# → adds Host sample to ~/.ssh/config
+# → appends lines to /home/sample/logs/app.log every second
+
+npm run dev
+# Target box:  ssh sample
+# Expand logs/ → double-click app.log → watch new lines via tail -n 2000 -F
+```
+
+`demo/start-sample-sshd.sh` creates the `sample` user, demo `$HOME` tree, a dedicated client key (`~/.ssh/termzor_sample_ed25519`), and a growing log. Stop with `npm run demo:sshd:stop`.
 
 ## How connect / jump works
 

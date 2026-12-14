@@ -14,7 +14,10 @@
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "pack:mac": "npm run build && electron-builder --mac --dir",
-    "postinstall": "electron-builder install-app-deps"
+    "postinstall": "electron-builder install-app-deps",
+    "demo:sshd": "bash demo/start-sample-sshd.sh",
+    "demo:sshd:stop": "bash demo/stop-sample-sshd.sh",
+    "demo": "npm run demo:sshd && npm run dev"
   },
   "dependencies": {
     "ssh2": "^1.16.0"
