@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { MAX_EDIT_BYTES } from '../../../shared/file-limits'
+import { detectEditorLanguage } from '../lib/editor-language'
+import CodeMirrorHost from './CodeMirrorHost'
 
 interface FileEditorProps {
   sessionId: string
@@ -28,8 +30,9 @@ export default function FileEditor({
   const [status, setStatus] = useState('Loading…')
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const [ready, setReady] = useState(false)
   const dirty = content !== baseline
+  const language = detectEditorLanguage(path)
 
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -41,6 +44,7 @@ export default function FileEditor({
     setError(null)
     setContent('')
     setBaseline('')
+    setReady(false)
     void window.termzor
       .openRemoteFile(sessionId, path)
       .then((file) => {
@@ -49,11 +53,13 @@ export default function FileEditor({
         setBaseline(file.content)
         setSize(file.size)
         setStatus(`Loaded · ${formatBytes(file.size)}`)
+        setReady(true)
       })
       .catch((err: unknown) => {
         if (cancelled) return
         setError(err instanceof Error ? err.message : String(err))
         setStatus('Failed to open')
+        setReady(false)
       })
     return () => {
       cancelled = true
@@ -101,6 +107,9 @@ export default function FileEditor({
         <span className={dirty ? 'editor-dirty-status' : undefined}>
           {error ? status : dirty ? `Unsaved · ${status}` : status}
         </span>
+        <span className="editor-lang" title="Syntax mode">
+          {language.label}
+        </span>
         <div className="log-toolbar-right">
           <span className="editor-limit" title="Edit size limit">
             max {formatBytes(MAX_EDIT_BYTES)}
@@ -128,16 +137,10 @@ export default function FileEditor({
             </button>
           )}
         </div>
+      ) : ready ? (
+        <CodeMirrorHost path={path} value={content} onChange={setContent} />
       ) : (
-        <textarea
-          ref={textareaRef}
-          className="editor-textarea"
-          value={content}
-          onChange={(e) => setContent(e.target.value)}
-          spellCheck={false}
-          wrap="off"
-          aria-label={`Edit ${path}`}
-        />
+        <div className="editor-loading">Loading…</div>
       )}
     </div>
   )

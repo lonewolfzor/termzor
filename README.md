@@ -25,6 +25,7 @@ npm run dev
 3. Expand the remote **$HOME** tree (SFTP).
 4. **Open vs live-tail**
    - Double-click a normal text file → edit in a tab; **Save** / ⌘/Ctrl+S writes via SFTP (1 MiB limit; binary rejected).
+   - Editor syntax highlighting (CodeMirror 6): **JavaScript/TypeScript**, **Python**, **Bash/shell**, plus light **JSON** / **ini/env/conf**. Other files stay plain text.
    - Double-click a log-like name (`*.log`, etc.) → live-tail with `tail -n 2000 -F`.
    - Right-click any file → **Open / edit** or **Live tail**. Editor tabs have a **Live tail** button too.
 

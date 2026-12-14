@@ -693,6 +693,55 @@ button.secondary:hover:not(:disabled) {
   tab-size: 2;
 }
 
+.cm-host {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #0c1015;
+}
+
+.cm-host-editor {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cm-host-editor .cm-editor {
+  height: 100%;
+}
+
+.cm-lang-badge {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  z-index: 2;
+  pointer-events: none;
+  font-size: 10px;
+  font-family: var(--mono);
+  color: var(--text-dim);
+  background: rgba(15, 20, 25, 0.85);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 2px 6px;
+}
+
+.editor-lang {
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.editor-loading {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-dim);
+  background: #0c1015;
+}
+
 .editor-error {
   flex: 1;
   padding: 24px;
