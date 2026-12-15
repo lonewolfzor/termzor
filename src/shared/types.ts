@@ -61,6 +61,12 @@ export interface OpenRemoteFileResult {
   content: string
   size: number
   mtimeMs: number
+  /** True when remote was compressed and `content` is decompressed text. */
+  decompressed?: boolean
+  /** Codec used for decompression (gz, bz2, xz, zst, br). */
+  compression?: string
+  /** Path for syntax detection (compression suffix stripped). */
+  languagePath?: string
 }
 
 export type TransferDirection = 'upload' | 'download'

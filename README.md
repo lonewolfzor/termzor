@@ -29,13 +29,14 @@ npm run dev
 npm run dev
 ```
 
-1. In the **Target** box, type a Host alias from `~/.ssh/config` (e.g. `dev02` or `ssh dev02`).
+1. In the **Target** box, type a Host alias from `~/.ssh/config` (e.g. `sample` or `ssh sample`).
 2. Click **Connect**. Termzor resolves the host with `ssh -G` so **ProxyJump / ProxyCommand** and other OpenSSH settings apply as usual.
 3. Expand the remote **$HOME** tree (SFTP).
 4. **Open vs live-tail**
    - Double-click a normal text file → edit in a tab; **Save** / ⌘/Ctrl+S writes via SFTP (1 MiB limit; binary rejected).
-   - Editor syntax highlighting (CodeMirror 6): **JavaScript/TypeScript**, **Python**, **Bash/shell**, plus light **JSON** / **ini/env/conf**. Other files stay plain text.
+   - Editor syntax highlighting (CodeMirror 6): **JavaScript/TypeScript**, **Python**, **Bash/shell**, **C**, **CSV**, plus light **JSON** / **ini/env/conf**. Other files stay plain text.
    - Double-click a log-like name (`*.log`, etc.) → live-tail with `tail -n 2000 -F`.
+   - Compressed text (`.gz`, `.bz2`, `.xz`, `.zst`, `.br`): Termzor downloads, decompresses into a **session temp file**, then opens the inner text in the editor (read-only) or as a static log view when the name looks like a log (e.g. `app.log.gz`). Temp files are removed when the view ends / the SSH session disconnects. Archives like `.tar.gz` are not expanded.
    - Right-click any file → **Open / edit** or **Live tail**. Editor tabs have a **Live tail** button too.
 
 5. Live-tail highlighting: open the toolbar **Highlight** menu for a rules table (keyword, case-sensitive, color, enable/disable, add/remove). Defaults include ERROR/WARN/WARNING/INFO/DEBUG; rules persist in `localStorage`. Keywords support glob `*` (plain words keep word-boundary matching). Matched lines show a **Copy** control; click to select, Shift/⌘-click to multi-select, then **Copy N selected**, right-click **Copy**, or ⌘/Ctrl+C (text selection also works via right-click).

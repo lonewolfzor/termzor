@@ -21,7 +21,7 @@ export interface ResolvedSshConfig {
 export function parseConnectTarget(raw: string): string {
   const trimmed = raw.trim()
   if (!trimmed) {
-    throw new Error('Enter a host alias (e.g. dev02 or ssh dev02)')
+    throw new Error('Enter a host alias (e.g. sample or ssh sample)')
   }
   const withoutSsh = trimmed.replace(/^ssh\s+/i, '').trim()
   // Drop trailing user args if someone pastes a fuller command; take first token.

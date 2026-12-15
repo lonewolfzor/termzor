@@ -16,6 +16,7 @@ import {
 } from '../lib/highlight'
 import { compileLogFilter, type LogFilter } from '../lib/logFilter'
 import HighlightRulesMenu from './HighlightRulesMenu'
+import { isCompressedPath } from '../../../shared/compress'
 
 interface LogViewProps {
   sessionId: string
@@ -401,9 +402,11 @@ export default function LogView({
         }
         tailIdRef.current = tailId
         setStatus(
-          elevated
-            ? 'following · sudo -- tail -n 2000 -F (root mode)'
-            : 'following · tail -n 2000 -F'
+          isCompressedPath(path)
+            ? 'decompressed view (static temp) · not following'
+            : elevated
+              ? 'following · sudo -- tail -n 2000 -F (root mode)'
+              : 'following · tail -n 2000 -F'
         )
       })
       .catch((err: unknown) => {

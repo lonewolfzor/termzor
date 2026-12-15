@@ -427,7 +427,7 @@ export default function App(): JSX.Element {
             id="target"
             value={target}
             onChange={(e) => setTarget(e.target.value)}
-            placeholder="ssh dev02  or  jump-host alias"
+            placeholder="ssh sample  or  Host alias"
             spellCheck={false}
             autoComplete="off"
             disabled={connecting}
@@ -567,8 +567,8 @@ export default function App(): JSX.Element {
               <div className="welcome">
                 <h1>Connect to start</h1>
                 <p>
-                  Type a target like <code>ssh dev02</code> or just{' '}
-                  <code>dev02</code>. Each <strong>Connect</strong> opens another
+                  Type a target like <code>ssh sample</code> or just{' '}
+                  <code>sample</code>. Each <strong>Connect</strong> opens another
                   host tab — close one without killing the others.
                 </p>
                 <p>
