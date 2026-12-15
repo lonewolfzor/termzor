@@ -46,6 +46,11 @@ Optional local demo host (no real bastion):
 Stop the demo host:
   npm run demo:sshd:stop
 
+macOS installable build (run on a Mac):
+  npm run pack:mac
+  # → release/*.dmg  (drag Termzor into Applications)
+  # → release/mac*/Termzor.app
+
 Detected OS: ${OS}
 Node: $(node -v)  npm: $(npm -v)
 EOF
