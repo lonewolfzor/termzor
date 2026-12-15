@@ -1,6 +1,7 @@
 import type { RemoteDirEntry } from '../../../shared/types'
 
-export type TreeSortMode = 'name' | 'mtime' | 'size'
+/** `mtime` = newest first; `mtimeAsc` = oldest first (like `ls -lrt`). */
+export type TreeSortMode = 'name' | 'mtime' | 'mtimeAsc' | 'size'
 
 const STORAGE_KEY = 'termzor.treeSort.v1'
 export const DEFAULT_TREE_SORT: TreeSortMode = 'name'
@@ -8,7 +9,14 @@ export const DEFAULT_TREE_SORT: TreeSortMode = 'name'
 export function loadTreeSortMode(): TreeSortMode {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
-    if (raw === 'name' || raw === 'mtime' || raw === 'size') return raw
+    if (
+      raw === 'name' ||
+      raw === 'mtime' ||
+      raw === 'mtimeAsc' ||
+      raw === 'size'
+    ) {
+      return raw
+    }
   } catch {
     // ignore
   }
@@ -32,7 +40,12 @@ export function sortRemoteEntries(
   next.sort((a, b) => {
     if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1
     if (mode === 'mtime') {
+      // Newest first (like `ls -lt`).
       const d = (b.modifyTime || 0) - (a.modifyTime || 0)
+      if (d !== 0) return d
+    } else if (mode === 'mtimeAsc') {
+      // Oldest first (like `ls -lrt` / `ll -tr`).
+      const d = (a.modifyTime || 0) - (b.modifyTime || 0)
       if (d !== 0) return d
     } else if (mode === 'size') {
       const d = (b.size || 0) - (a.size || 0)
