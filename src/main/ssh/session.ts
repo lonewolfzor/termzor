@@ -1,6 +1,11 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { Client, type ConnectConfig, type SFTPWrapper } from 'ssh2'
+import {
+  Client,
+  type ClientChannel,
+  type ConnectConfig,
+  type SFTPWrapper
+} from 'ssh2'
 import type { RemoteDirEntry } from '../../shared/types'
 import {
   parseConnectTarget,
@@ -53,6 +58,9 @@ export class SshSession {
   private authBuffer = ''
   private tails = new Map<string, TailHandle>()
   private agentInfo: AgentResolveResult | null = null
+  /** Interactive shell PTY for Root mode escalate (micro-terminal). */
+  private shellStream: ClientChannel | null = null
+  private shellStarting: Promise<void> | null = null
   remoteHome = ''
   username = ''
   hostname = ''
@@ -321,29 +329,114 @@ export class SshSession {
   }
 
   writeTerminal(data: string): void {
-    if (!this.pendingAuth) return
+    if (this.pendingAuth) {
+      if (data === '\r' || data === '\n' || data === '\r\n') {
+        const line = this.authBuffer
+        this.authBuffer = ''
+        this.events.onTerminalData('\r\n')
+        this.respondAuth(line)
+        return
+      }
+      if (data === '\u007f' || data === '\b') {
+        this.authBuffer = this.authBuffer.slice(0, -1)
+        this.events.onTerminalData('\b \b')
+        return
+      }
+      if (data.charCodeAt(0) < 32) return
 
-    if (data === '\r' || data === '\n' || data === '\r\n') {
-      const line = this.authBuffer
-      this.authBuffer = ''
-      this.events.onTerminalData('\r\n')
-      this.respondAuth(line)
+      this.authBuffer += data
+      const echo = this.pendingAuth.prompts[this.pendingAuth.index]?.echo
+      this.events.onTerminalData(echo ? data : '*')
       return
     }
-    if (data === '\u007f' || data === '\b') {
-      this.authBuffer = this.authBuffer.slice(0, -1)
-      this.events.onTerminalData('\b \b')
-      return
-    }
-    if (data.charCodeAt(0) < 32) return
 
-    this.authBuffer += data
-    const echo = this.pendingAuth.prompts[this.pendingAuth.index]?.echo
-    this.events.onTerminalData(echo ? data : '*')
+    if (this.shellStream) {
+      this.shellStream.write(data)
+    }
   }
 
-  resizeTerminal(_cols: number, _rows: number): void {
-    // Auth micro-terminal only in v1; no interactive shell PTY yet.
+  resizeTerminal(cols: number, rows: number): void {
+    if (this.shellStream) {
+      try {
+        this.shellStream.setWindow(rows, cols, 0, 0)
+      } catch {
+        // ignore resize failures on closed streams
+      }
+    }
+  }
+
+  /**
+   * Open (or reuse) an interactive shell PTY for Root mode.
+   * Password / OTP prompts for the escalate command appear in the micro-terminal.
+   */
+  async ensureShell(): Promise<void> {
+    this.assertReady()
+    if (this.shellStream) return
+    if (this.shellStarting) {
+      await this.shellStarting
+      return
+    }
+
+    this.shellStarting = new Promise<void>((resolve, reject) => {
+      this.client.shell(
+        {
+          term: 'xterm-256color',
+          cols: 80,
+          rows: 24
+        },
+        (err, stream) => {
+          this.shellStarting = null
+          if (err) {
+            reject(err)
+            return
+          }
+          this.shellStream = stream
+          stream.setEncoding('utf8')
+          stream.on('data', (data: string) => {
+            this.events.onTerminalData(data)
+          })
+          stream.stderr?.on('data', (data: Buffer | string) => {
+            this.events.onTerminalData(
+              typeof data === 'string' ? data : data.toString('utf8')
+            )
+          })
+          stream.on('close', () => {
+            this.shellStream = null
+            this.events.onTerminalData('\r\n[shell closed]\r\n')
+          })
+          resolve()
+        }
+      )
+    })
+
+    await this.shellStarting
+  }
+
+  /**
+   * Ensure shell PTY, then send the configured escalate command (e.g. `sudo -i`).
+   * Does not embed passwords — user answers prompts in the micro-terminal.
+   */
+  async startRootEscalate(command: string): Promise<void> {
+    const cmd = command.trim()
+    if (!cmd) throw new Error('Root escalate command is empty')
+    await this.ensureShell()
+    this.events.onTerminalData(`\r\n[termzor] root mode → ${cmd}\r\n`)
+    this.shellStream?.write(`${cmd}\n`)
+  }
+
+  stopShell(): void {
+    if (!this.shellStream) return
+    try {
+      this.shellStream.write('exit\n')
+    } catch {
+      // ignore
+    }
+    try {
+      this.shellStream.close()
+    } catch {
+      // ignore
+    }
+    this.shellStream = null
   }
 
   private async resolveRemoteHome(): Promise<string> {
@@ -421,16 +514,22 @@ export class SshSession {
     onEnded: (
       tailId: string,
       info: { code: number | null; signal: string | null; error?: string }
-    ) => void
+    ) => void,
+    options?: { elevated?: boolean }
   ): string {
     this.assertReady()
-    const handle = startRemoteTail(this.client, remotePath, {
-      onData: (data) => onChunk(handle.tailId, data),
-      onEnded: (info) => {
-        this.tails.delete(handle.tailId)
-        onEnded(handle.tailId, info)
-      }
-    })
+    const handle = startRemoteTail(
+      this.client,
+      remotePath,
+      {
+        onData: (data) => onChunk(handle.tailId, data),
+        onEnded: (info) => {
+          this.tails.delete(handle.tailId)
+          onEnded(handle.tailId, info)
+        }
+      },
+      { elevated: options?.elevated === true }
+    )
     this.tails.set(handle.tailId, handle)
     return handle.tailId
   }
@@ -447,6 +546,7 @@ export class SshSession {
       handle.stop()
     }
     this.tails.clear()
+    this.stopShell()
     this.sftp = null
     this.client.end()
     this.ready = false

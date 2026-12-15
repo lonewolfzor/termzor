@@ -11,6 +11,15 @@ function shellQuote(path: string): string {
   return `'${path.replace(/'/g, `'\\''`)}'`
 }
 
+export interface StartTailOptions {
+  /**
+   * When true, run `sudo -n -- tail …` (non-interactive).
+   * Fails fast if a password would be required — use Root mode’s
+   * micro-terminal escalate shell (`sudo -v` / `sudo -i`) first, or NOPASSWD.
+   */
+  elevated?: boolean
+}
+
 /**
  * Live log follow via SSH exec: `tail -n 2000 -F -- path`
  * Prefer this over SFTP offset polling (product decision).
@@ -25,13 +34,15 @@ export function startRemoteTail(
       signal: string | null
       error?: string
     }) => void
-  }
+  },
+  options: StartTailOptions = {}
 ): TailHandle {
   const tailId = randomUUID()
   let stream: ClientChannel | null = null
   let stopped = false
 
-  const command = `tail -n 2000 -F -- ${shellQuote(remotePath)}`
+  const base = `tail -n 2000 -F -- ${shellQuote(remotePath)}`
+  const command = options.elevated ? `sudo -n -- ${base}` : base
 
   client.exec(command, (err, channel) => {
     if (err) {

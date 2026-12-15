@@ -224,9 +224,15 @@ export function registerIpc(): void {
 
   ipcMain.handle(
     'termzor:startTail',
-    async (_e, sessionId: string, remotePath: string) => {
+    async (
+      _e,
+      sessionId: string,
+      remotePath: string,
+      options?: { elevated?: boolean }
+    ) => {
       try {
         const session = mustSession(sessionId)
+        const elevated = options?.elevated === true
         const tailId = session.startTail(
           remotePath,
           (id, data) => {
@@ -259,11 +265,12 @@ export function registerIpc(): void {
               error: info.error ? redactSecrets(info.error) : undefined
             }
             broadcast('termzor:tailEnded', ended)
-          }
+          },
+          { elevated }
         )
         appLog.info(
           'tail',
-          `${shortId(sessionId)} start ${remotePath} tailId=${tailId.slice(0, 8)}`
+          `${shortId(sessionId)} start ${remotePath} elevated=${elevated ? 'yes' : 'no'} tailId=${tailId.slice(0, 8)}`
         )
         return { tailId }
       } catch (err) {
@@ -272,6 +279,31 @@ export function registerIpc(): void {
       }
     }
   )
+
+  ipcMain.handle(
+    'termzor:startRootEscalate',
+    async (_e, sessionId: string, command: string) => {
+      try {
+        const safeCmd = String(command ?? '').trim().slice(0, 200)
+        appLog.info(
+          'root',
+          `${shortId(sessionId)} escalate shell command=${safeCmd || '(empty)'}`
+        )
+        await mustSession(sessionId).startRootEscalate(safeCmd)
+        return { ok: true as const }
+      } catch (err) {
+        appLog.exception('root', `${shortId(sessionId)} escalate failed`, err)
+        throw err
+      }
+    }
+  )
+
+  ipcMain.handle('termzor:stopRootShell', async (_e, sessionId: string) => {
+    const session = sessions.get(sessionId)
+    if (!session) return
+    appLog.info('root', `${shortId(sessionId)} stop shell`)
+    session.stopShell()
+  })
 
   ipcMain.handle(
     'termzor:stopTail',

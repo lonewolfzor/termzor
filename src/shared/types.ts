@@ -86,8 +86,17 @@ export interface TermzorApi {
     defaultName: string,
     content: string
   ) => Promise<{ canceled: boolean; filePath?: string }>
-  startTail: (sessionId: string, remotePath: string) => Promise<{ tailId: string }>
+  startTail: (
+    sessionId: string,
+    remotePath: string,
+    options?: { elevated?: boolean }
+  ) => Promise<{ tailId: string }>
   stopTail: (sessionId: string, tailId: string) => Promise<void>
+  startRootEscalate: (
+    sessionId: string,
+    command: string
+  ) => Promise<{ ok: true }>
+  stopRootShell: (sessionId: string) => Promise<void>
   respondAuth: (sessionId: string, response: string) => Promise<void>
   writeTerminal: (sessionId: string, data: string) => Promise<void>
   resizeTerminal: (

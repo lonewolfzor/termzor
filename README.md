@@ -43,10 +43,12 @@ npm run dev
 7. **Save to disk** on a live-tail tab writes selected lines (else text selection, else filtered/buffer) via a native save dialog.
 8. **Shortcuts** under the left tree: bookmark common remote paths (per Host, `localStorage`). Click a shortcut to expand/jump the tree to that path.
 9. **Tree filter + Refresh** — type in “Filter names…” to narrow large listings (folders stay openable; Clear / Esc resets). **Refresh** reloads the remote listing and open folders without collapsing them.
-10. **App logs** — top-bar **Logs** menu: copy recent diagnostics, export a `.log`, or open the log folder. Covers connect, SSH/ProxyJump presence, SFTP, tree, tail, and save/edit errors (secrets redacted).
-11. **Multi-host sessions** — each **Connect** opens another host tab (status dot, Reconnect, × to close). Closing one session leaves the others running; editor/live-tail tabs stay per host.
+10. **Tree roots** — after connect the tree lists remote `$HOME`, but you are not stuck there: **Up**, chips (`/`, `/etc`, `/var`, `/var/log`, Home), or type an absolute path + **Go**.
+11. **Root mode** — big red **ROOT MODE** button. ⚙ sets the escalate command (default `sudo -i`, stored in `localStorage`). Enabling opens a shell PTY and runs that command; answer password prompts in the micro-terminal (no embedded passwords). Tree/SFTP stays as your login user; while Root is on, live-tail uses `sudo -n -- tail` (needs NOPASSWD or a prior `sudo -v` in the escalate shell).
+12. **App logs** — top-bar **Logs** menu: copy recent diagnostics, export a `.log`, or open the log folder. Covers connect, SSH/ProxyJump presence, SFTP, tree, tail, and save/edit errors (secrets redacted).
+13. **Multi-host sessions** — each **Connect** opens another host tab (status dot, Reconnect, × to close). Closing one session leaves the others running; editor/live-tail tabs stay per host.
 
-Auth/passphrase prompts appear in the **micro-terminal** dock at the bottom.
+Auth / Root-mode escalate prompts appear in the **micro-terminal** dock at the bottom.
 
 ## Sharing diagnostics when something fails
 

@@ -21,6 +21,8 @@ interface LogViewProps {
   sessionId: string
   path: string
   active: boolean
+  /** When true, live-tail uses `sudo -n -- tail …` (Root mode). */
+  elevated?: boolean
 }
 
 const MAX_LINES = 8_000
@@ -109,7 +111,8 @@ const LineRow = memo(function LineRow({
 export default function LogView({
   sessionId,
   path,
-  active
+  active,
+  elevated = false
 }: LogViewProps): JSX.Element {
   const [lines, setLines] = useState<string[]>([])
   const [status, setStatus] = useState('starting tail…')
@@ -336,18 +339,27 @@ export default function LogView({
     setStatus('starting tail…')
 
     void window.termzor
-      .startTail(sessionId, path)
+      .startTail(sessionId, path, { elevated })
       .then(({ tailId }) => {
         if (cancelled) {
           void window.termzor.stopTail(sessionId, tailId)
           return
         }
         tailIdRef.current = tailId
-        setStatus('following · tail -n 2000 -F')
+        setStatus(
+          elevated
+            ? 'following · sudo -n -- tail -n 2000 -F (root mode)'
+            : 'following · tail -n 2000 -F'
+        )
       })
       .catch((err: unknown) => {
         if (!cancelled) {
-          setStatus(err instanceof Error ? err.message : String(err))
+          const msg = err instanceof Error ? err.message : String(err)
+          setStatus(
+            elevated
+              ? `${msg} — if sudo needs a password, authenticate in the micro-terminal (Root mode), then reopen the tab`
+              : msg
+          )
         }
       })
 
@@ -392,7 +404,7 @@ export default function LogView({
         tailIdRef.current = null
       }
     }
-  }, [sessionId, path, active])
+  }, [sessionId, path, active, elevated])
 
   useEffect(() => {
     if (!follow || !bodyRef.current) return

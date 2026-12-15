@@ -1,6 +1,23 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent
+} from 'react'
 import type { RemoteDirEntry } from '../../../shared/types'
 import { isLikelyLogPath } from '../lib/files'
+import {
+  isUnderPath,
+  normalizeAbsPath,
+  parentPath
+} from '../lib/paths'
+import {
+  DEFAULT_ROOT_ESCALATE_COMMAND,
+  loadRootEscalateCommand,
+  saveRootEscalateCommand
+} from '../lib/root-settings'
 import PathBookmarks from './PathBookmarks'
 
 interface TreeNodeProps {
@@ -24,11 +41,13 @@ interface ContextMenuState {
   entry: RemoteDirEntry
 }
 
-function isUnderPath(dirPath: string, targetPath: string): boolean {
-  if (dirPath === targetPath) return true
-  const prefix = dirPath.endsWith('/') ? dirPath : `${dirPath}/`
-  return targetPath.startsWith(prefix)
-}
+const QUICK_ROOTS = [
+  { id: 'home', label: 'Home', path: null as string | null },
+  { id: 'slash', label: '/', path: '/' },
+  { id: 'etc', label: '/etc', path: '/etc' },
+  { id: 'var', label: '/var', path: '/var' },
+  { id: 'varlog', label: '/var/log', path: '/var/log' }
+]
 
 function nameMatches(filter: string, name: string): boolean {
   if (!filter.trim()) return true
@@ -240,7 +259,10 @@ function TreeNode({
 interface FileTreeProps {
   sessionId: string
   hostKey: string
-  rootPath: string
+  /** Remote $HOME — default tree root after connect. */
+  homePath: string
+  rootMode: boolean
+  onRootModeChange: (enabled: boolean) => void
   onOpenEdit: (entry: RemoteDirEntry) => void
   onOpenTail: (entry: RemoteDirEntry) => void
 }
@@ -248,10 +270,14 @@ interface FileTreeProps {
 export default function FileTree({
   sessionId,
   hostKey,
-  rootPath,
+  homePath,
+  rootMode,
+  onRootModeChange,
   onOpenEdit,
   onOpenTail
 }: FileTreeProps): JSX.Element {
+  const [treeRoot, setTreeRoot] = useState(() => normalizeAbsPath(homePath))
+  const [pathDraft, setPathDraft] = useState(() => normalizeAbsPath(homePath))
   const [entries, setEntries] = useState<RemoteDirEntry[]>([])
   const [selectedPath, setSelectedPath] = useState<string | null>(null)
   const [revealPath, setRevealPath] = useState<string | null>(null)
@@ -261,17 +287,35 @@ export default function FileTree({
   const [refreshing, setRefreshing] = useState(false)
   const [nameFilter, setNameFilter] = useState('')
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
+  const [escalateCommand, setEscalateCommand] = useState(() =>
+    loadRootEscalateCommand()
+  )
+  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [rootBusy, setRootBusy] = useState(false)
+  const [rootError, setRootError] = useState<string | null>(null)
   const filterInputRef = useRef<HTMLInputElement>(null)
   const initialLoadRef = useRef(true)
 
+  // Reset listing root when the session home changes (new connect).
+  useEffect(() => {
+    const home = normalizeAbsPath(homePath)
+    setTreeRoot(home)
+    setPathDraft(home)
+    setNameFilter('')
+    setRevealPath(null)
+    setSelectedPath(null)
+    setRootError(null)
+  }, [sessionId, homePath])
+
   const loadRoot = useCallback(
-    async (opts?: { soft?: boolean }): Promise<void> => {
+    async (opts?: { soft?: boolean; path?: string }): Promise<void> => {
       const soft = opts?.soft === true
+      const path = opts?.path ?? treeRoot
       if (!soft) setLoading(true)
       else setRefreshing(true)
       setError(null)
       try {
-        const list = await window.termzor.listDir(sessionId, rootPath)
+        const list = await window.termzor.listDir(sessionId, path)
         setEntries(list)
         if (!soft) setRevealPath(null)
       } catch (err: unknown) {
@@ -283,14 +327,32 @@ export default function FileTree({
         initialLoadRef.current = false
       }
     },
-    [sessionId, rootPath]
+    [sessionId, treeRoot]
   )
 
   useEffect(() => {
     initialLoadRef.current = true
+    void loadRoot({ soft: false, path: treeRoot })
+  }, [sessionId, treeRoot, loadRoot])
+
+  const setRoot = (nextRaw: string): void => {
+    const next = normalizeAbsPath(nextRaw)
+    setTreeRoot(next)
+    setPathDraft(next)
     setNameFilter('')
-    void loadRoot({ soft: false })
-  }, [sessionId, rootPath, loadRoot])
+  }
+
+  const goUp = (): void => {
+    const parent = parentPath(treeRoot)
+    if (parent) setRoot(parent)
+  }
+
+  const onPathSubmit = (event: FormEvent): void => {
+    event.preventDefault()
+    const next = normalizeAbsPath(pathDraft)
+    setPathDraft(next)
+    setRoot(next)
+  }
 
   const onRefresh = (): void => {
     setRefreshToken((n) => n + 1)
@@ -312,13 +374,60 @@ export default function FileTree({
   }, [contextMenu])
 
   const jumpToPath = (path: string): void => {
-    setSelectedPath(path)
-    setRevealPath(path)
+    const target = normalizeAbsPath(path)
+    setSelectedPath(target)
+    if (!isUnderPath(treeRoot, target) || treeRoot === target) {
+      // Outside current listing (or jump is the root itself): list parent so the
+      // entry appears as a child, or list the dir when jumping to a folder root.
+      const parent = parentPath(target)
+      if (treeRoot === target) {
+        setRevealPath(null)
+      } else if (parent && !isUnderPath(treeRoot, target)) {
+        setTreeRoot(parent)
+        setPathDraft(parent)
+        setRevealPath(target)
+      } else {
+        setRevealPath(target)
+      }
+    } else {
+      setRevealPath(target)
+    }
   }
 
   const clearFilter = (): void => {
     setNameFilter('')
     filterInputRef.current?.focus()
+  }
+
+  const toggleRootMode = async (): Promise<void> => {
+    if (rootBusy) return
+    setRootError(null)
+    if (rootMode) {
+      onRootModeChange(false)
+      try {
+        await window.termzor.stopRootShell(sessionId)
+      } catch {
+        // UI state already off
+      }
+      return
+    }
+
+    setRootBusy(true)
+    try {
+      const cmd = escalateCommand.trim() || DEFAULT_ROOT_ESCALATE_COMMAND
+      await window.termzor.startRootEscalate(sessionId, cmd)
+      onRootModeChange(true)
+    } catch (err) {
+      setRootError(err instanceof Error ? err.message : String(err))
+      onRootModeChange(false)
+    } finally {
+      setRootBusy(false)
+    }
+  }
+
+  const saveEscalate = (value: string): void => {
+    setEscalateCommand(value)
+    saveRootEscalateCommand(value)
   }
 
   const filterActive = nameFilter.trim().length > 0
@@ -333,19 +442,118 @@ export default function FileTree({
     )
   }, [entries, filterActive, nameFilter])
 
+  const atFilesystemRoot = treeRoot === '/'
+  const atHome = normalizeAbsPath(treeRoot) === normalizeAbsPath(homePath)
+
   return (
-    <div className="sidebar">
+    <div className={`sidebar${rootMode ? ' root-mode' : ''}`}>
       <div className="sidebar-header">
-        <span title={rootPath}>Remote · {rootPath}</span>
+        <span title={treeRoot}>Remote</span>
+        <div className="sidebar-header-actions">
+          <button
+            type="button"
+            disabled={loading || refreshing}
+            title="Reload the remote listing (keeps folders open)"
+            onClick={onRefresh}
+          >
+            {refreshing ? 'Refreshing…' : 'Refresh'}
+          </button>
+        </div>
+      </div>
+
+      <div className="root-mode-bar">
         <button
           type="button"
-          disabled={loading || refreshing}
-          title="Reload the remote listing (keeps folders open)"
-          onClick={onRefresh}
+          className={`root-mode-btn${rootMode ? ' active' : ''}`}
+          disabled={rootBusy}
+          title={
+            rootMode
+              ? 'Exit root mode (closes escalate shell)'
+              : `Enter root mode — runs “${escalateCommand.trim() || DEFAULT_ROOT_ESCALATE_COMMAND}” in the micro-terminal`
+          }
+          onClick={() => void toggleRootMode()}
         >
-          {refreshing ? 'Refreshing…' : 'Refresh'}
+          {rootBusy ? 'Root…' : rootMode ? 'ROOT ON' : 'ROOT MODE'}
+        </button>
+        <button
+          type="button"
+          className="root-settings-toggle secondary"
+          title="Root escalate command"
+          aria-expanded={settingsOpen}
+          onClick={() => setSettingsOpen((o) => !o)}
+        >
+          ⚙
         </button>
       </div>
+      {settingsOpen && (
+        <div className="root-settings">
+          <label htmlFor="escalate-cmd">Escalate command</label>
+          <input
+            id="escalate-cmd"
+            value={escalateCommand}
+            spellCheck={false}
+            placeholder={DEFAULT_ROOT_ESCALATE_COMMAND}
+            onChange={(e) => saveEscalate(e.target.value)}
+          />
+          <p className="root-settings-hint">
+            Default <code>{DEFAULT_ROOT_ESCALATE_COMMAND}</code>. Enabling Root
+            mode opens a shell PTY and runs this command — answer password
+            prompts in the micro-terminal. Tree/SFTP still uses your login user;
+            live-tail uses <code>sudo -n -- tail</code> while Root is on.
+          </p>
+        </div>
+      )}
+      {rootError && <div className="root-mode-error">{rootError}</div>}
+      {rootMode && (
+        <div className="root-mode-banner">
+          Root mode — micro-terminal escalate · elevated live-tail
+        </div>
+      )}
+
+      <form className="tree-root-bar" onSubmit={onPathSubmit}>
+        <button
+          type="button"
+          className="secondary"
+          disabled={atFilesystemRoot || loading}
+          title="List parent directory"
+          onClick={goUp}
+        >
+          Up
+        </button>
+        <input
+          value={pathDraft}
+          onChange={(e) => setPathDraft(e.target.value)}
+          spellCheck={false}
+          aria-label="Tree root path"
+          placeholder="/"
+          title="Absolute remote path to list as tree root"
+        />
+        <button type="submit" className="secondary" disabled={loading}>
+          Go
+        </button>
+      </form>
+      <div className="tree-root-chips" role="group" aria-label="Quick roots">
+        {QUICK_ROOTS.map((chip) => {
+          const target = chip.path ?? normalizeAbsPath(homePath)
+          const active =
+            chip.id === 'home'
+              ? atHome
+              : normalizeAbsPath(treeRoot) === normalizeAbsPath(target)
+          return (
+            <button
+              key={chip.id}
+              type="button"
+              className={`tree-root-chip${active ? ' active' : ''}`}
+              disabled={loading}
+              title={`List ${target}`}
+              onClick={() => setRoot(target)}
+            >
+              {chip.label}
+            </button>
+          )
+        })}
+      </div>
+
       <div className="tree-filter">
         <input
           ref={filterInputRef}
@@ -381,6 +589,13 @@ export default function FileTree({
         {error && (
           <div className="tree-empty" style={{ color: 'var(--danger)' }}>
             {error}
+            {/permission|denied|EACCES/i.test(error) && (
+              <div className="tree-empty-hint">
+                Path may need privileges. Enable <strong>Root mode</strong> for
+                an escalate shell (SFTP still uses your login user — try a
+                readable path, or open via sudo in the micro-terminal).
+              </div>
+            )}
           </div>
         )}
         {!loading && !error && entries.length === 0 && (
@@ -419,13 +634,13 @@ export default function FileTree({
         ))}
       </div>
       <div className="tree-hint">
-        Double-click: edit text · logs open as live-tail. Right-click for either.
-        Refresh reloads listings without collapsing folders.
+        Up / chips / path change the tree root (not stuck at $HOME). Double-click
+        files · Refresh keeps folders open.
       </div>
       <PathBookmarks
         hostKey={hostKey}
         selectedPath={selectedPath}
-        rootPath={rootPath}
+        rootPath={treeRoot}
         onJump={jumpToPath}
       />
       {contextMenu && (
