@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   createRule,
+  HIGHLIGHT_COLOR_PALETTE,
   resetHighlightRules,
   type HighlightRule
 } from '../lib/highlight'
@@ -19,9 +20,15 @@ export default function HighlightRulesMenu({
   onChange
 }: HighlightRulesMenuProps): JSX.Element {
   const panelRef = useRef<HTMLDivElement>(null)
+  const [colorPickerRuleId, setColorPickerRuleId] = useState<string | null>(
+    null
+  )
 
   useEffect(() => {
-    if (!open) return
+    if (!open) {
+      setColorPickerRuleId(null)
+      return
+    }
     const onDoc = (event: MouseEvent): void => {
       const target = event.target as Node
       if (panelRef.current && !panelRef.current.contains(target)) {
@@ -29,7 +36,13 @@ export default function HighlightRulesMenu({
       }
     }
     const onKey = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onOpenChange(false)
+      if (event.key === 'Escape') {
+        if (colorPickerRuleId) {
+          setColorPickerRuleId(null)
+          return
+        }
+        onOpenChange(false)
+      }
     }
     document.addEventListener('mousedown', onDoc)
     document.addEventListener('keydown', onKey)
@@ -37,7 +50,7 @@ export default function HighlightRulesMenu({
       document.removeEventListener('mousedown', onDoc)
       document.removeEventListener('keydown', onKey)
     }
-  }, [open, onOpenChange])
+  }, [open, onOpenChange, colorPickerRuleId])
 
   const updateRule = (id: string, patch: Partial<HighlightRule>): void => {
     onChange(rules.map((r) => (r.id === id ? { ...r, ...patch } : r)))
@@ -137,14 +150,13 @@ export default function HighlightRulesMenu({
                       />
                     </td>
                     <td>
-                      <input
-                        type="color"
-                        className="hl-color"
-                        value={normalizeColor(rule.color)}
-                        onChange={(e) =>
-                          updateRule(rule.id, { color: e.target.value })
+                      <RuleColorPicker
+                        rule={rule}
+                        open={colorPickerRuleId === rule.id}
+                        onOpenChange={(next) =>
+                          setColorPickerRuleId(next ? rule.id : null)
                         }
-                        aria-label="Color"
+                        onChange={(color) => updateRule(rule.id, { color })}
                       />
                     </td>
                     <td>
@@ -165,9 +177,92 @@ export default function HighlightRulesMenu({
           </div>
 
           <p className="hl-menu-hint">
-            Word-boundary match. Built-ins ship enabled; uncheck or edit freely.
-            Changes save automatically.
+            Word-boundary match. Pick a swatch or any custom color. Changes save
+            automatically.
           </p>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function RuleColorPicker({
+  rule,
+  open,
+  onOpenChange,
+  onChange
+}: {
+  rule: HighlightRule
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onChange: (color: string) => void
+}): JSX.Element {
+  const color = normalizeColor(rule.color)
+  const labelId = useId()
+  const inPalette = HIGHLIGHT_COLOR_PALETTE.some(
+    (c) => c.toLowerCase() === color.toLowerCase()
+  )
+
+  return (
+    <div className="hl-color-picker">
+      <button
+        type="button"
+        className={`hl-color-swatch-trigger${open ? ' open' : ''}`}
+        style={{ backgroundColor: color }}
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        aria-labelledby={labelId}
+        title={`${color} — choose color`}
+        onClick={(e) => {
+          e.stopPropagation()
+          onOpenChange(!open)
+        }}
+      >
+        <span id={labelId} className="sr-only">
+          Color for {rule.keyword || 'rule'}
+        </span>
+      </button>
+
+      {open && (
+        <div
+          className="hl-color-popover"
+          role="dialog"
+          aria-label={`Choose color for ${rule.keyword || 'rule'}`}
+          onMouseDown={(e) => e.stopPropagation()}
+        >
+          <div className="hl-color-swatches" role="listbox" aria-label="Presets">
+            {HIGHLIGHT_COLOR_PALETTE.map((swatch) => {
+              const selected = swatch.toLowerCase() === color.toLowerCase()
+              return (
+                <button
+                  key={swatch}
+                  type="button"
+                  role="option"
+                  aria-selected={selected}
+                  className={`hl-color-swatch${selected ? ' selected' : ''}`}
+                  style={{ backgroundColor: swatch }}
+                  title={swatch}
+                  onClick={() => {
+                    onChange(swatch)
+                    onOpenChange(false)
+                  }}
+                />
+              )
+            })}
+          </div>
+          <div className="hl-color-custom">
+            <label>
+              <span>Custom</span>
+              <input
+                type="color"
+                className="hl-color"
+                value={color}
+                onChange={(e) => onChange(e.target.value)}
+                aria-label="Custom color"
+              />
+            </label>
+            <code className={!inPalette ? 'custom' : undefined}>{color}</code>
+          </div>
         </div>
       )}
     </div>
