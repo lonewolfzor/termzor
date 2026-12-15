@@ -38,7 +38,7 @@ npm run dev
    - Double-click a log-like name (`*.log`, etc.) → live-tail with `tail -n 2000 -F`.
    - Right-click any file → **Open / edit** or **Live tail**. Editor tabs have a **Live tail** button too.
 
-5. Live-tail highlighting: open the toolbar **Highlight** menu for a rules table (keyword, case-sensitive, color, enable/disable, add/remove). Defaults include ERROR/WARN/WARNING/INFO/DEBUG; rules persist in `localStorage`. Keywords support glob `*` (plain words keep word-boundary matching). Matched lines show a **Copy** control; click to select, Shift/⌘-click to multi-select, then **Copy N selected** or ⌘/Ctrl+C.
+5. Live-tail highlighting: open the toolbar **Highlight** menu for a rules table (keyword, case-sensitive, color, enable/disable, add/remove). Defaults include ERROR/WARN/WARNING/INFO/DEBUG; rules persist in `localStorage`. Keywords support glob `*` (plain words keep word-boundary matching). Matched lines show a **Copy** control; click to select, Shift/⌘-click to multi-select, then **Copy N selected**, right-click **Copy**, or ⌘/Ctrl+C (text selection also works via right-click).
 6. **Filter** bar under the live-tail toolbar: type to show only matching lines (optional **Regex** / **Aa**). Without Regex, `*` is a glob wildcard. **Clear** or Esc resets. Copy/save operate on selection first; otherwise save exports the filtered view.
 7. **Save to disk** on a live-tail tab writes selected lines (else text selection, else filtered/buffer) via a native save dialog.
 8. **Shortcuts** under the left tree: bookmark common remote paths (per Host, `localStorage`). Click a shortcut to expand/jump the tree to that path.
