@@ -63,6 +63,51 @@ export interface OpenRemoteFileResult {
   mtimeMs: number
 }
 
+export type TransferDirection = 'upload' | 'download'
+export type TransferStatus =
+  | 'queued'
+  | 'running'
+  | 'done'
+  | 'error'
+  | 'canceled'
+
+export interface TransferProgressEvent {
+  transferId: string
+  sessionId: string
+  direction: TransferDirection
+  /** Local file or directory path. */
+  localPath: string
+  /** Remote file or directory path. */
+  remotePath: string
+  /** Basename shown in the progress UI. */
+  label: string
+  bytesTransferred: number
+  /** 0 when total is unknown (rare). */
+  bytesTotal: number
+  /** Files completed within a multi-file (directory) transfer. */
+  filesDone: number
+  /** Total files in this transfer (1 for a single file). */
+  filesTotal: number
+  status: TransferStatus
+  error?: string
+}
+
+export interface StartUploadResult {
+  transferId: string
+  canceled?: boolean
+}
+
+export interface StartDownloadResult {
+  transferId: string
+  canceled?: boolean
+  localPath?: string
+}
+
+export interface RenameRemoteResult {
+  fromPath: string
+  toPath: string
+}
+
 export interface TermzorApi {
   parseTarget: (raw: string) => Promise<{ hostAlias: string }>
   connect: (rawTarget: string) => Promise<SessionInfo>
@@ -86,6 +131,29 @@ export interface TermzorApi {
     defaultName: string,
     content: string
   ) => Promise<{ canceled: boolean; filePath?: string }>
+  /** Resolve a dropped File to an absolute local path (Electron webUtils). */
+  getPathForFile: (file: File) => string
+  /** Upload local path(s) into a remote directory via SFTP. */
+  startUpload: (
+    sessionId: string,
+    localPaths: string[],
+    remoteDir: string
+  ) => Promise<StartUploadResult[]>
+  /**
+   * Download a remote file/dir. Files use a save dialog; directories pick a
+   * destination folder. Returns canceled when the user dismisses the dialog.
+   */
+  startDownload: (
+    sessionId: string,
+    remotePath: string,
+    isDirectory: boolean
+  ) => Promise<StartDownloadResult>
+  cancelTransfer: (transferId: string) => Promise<{ ok: boolean }>
+  renameRemote: (
+    sessionId: string,
+    fromPath: string,
+    toPath: string
+  ) => Promise<RenameRemoteResult>
   startTail: (
     sessionId: string,
     remotePath: string,
@@ -115,4 +183,5 @@ export interface TermzorApi {
   ) => () => void
   onTailChunk: (cb: (event: TailChunk) => void) => () => void
   onTailEnded: (cb: (event: TailEnded) => void) => () => void
+  onTransferProgress: (cb: (event: TransferProgressEvent) => void) => () => void
 }

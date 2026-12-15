@@ -42,3 +42,19 @@ export function listingRootForJump(
   if (preferDirAsRoot) return normalized
   return parentPath(normalized) ?? '/'
 }
+
+/** Join a remote directory with a child name (POSIX). */
+export function joinRemote(dir: string, name: string): string {
+  const base = normalizeAbsPath(dir)
+  const child = name.replace(/^\/+/, '').replace(/\/+$/, '')
+  if (!child) return base
+  if (base === '/') return `/${child}`
+  return `${base}/${child}`
+}
+
+export function basenameRemote(path: string): string {
+  const normalized = normalizeAbsPath(path)
+  if (normalized === '/') return '/'
+  const parts = normalized.split('/').filter(Boolean)
+  return parts[parts.length - 1] || normalized
+}

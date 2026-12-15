@@ -981,6 +981,138 @@ body.sidebar-resizing * {
   text-overflow: ellipsis;
 }
 
+.tree-row.drop-target,
+.tree.drop-target {
+  background: color-mix(in srgb, var(--accent) 18%, var(--tree-hover));
+  outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: -1px;
+}
+
+.tree-rename {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.tree-rename-input {
+  width: 100%;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 1px 4px;
+  font-family: var(--mono);
+  font-size: 12px;
+  outline: none;
+}
+
+.tree-rename-error {
+  font-size: 10px;
+  color: var(--danger);
+  line-height: 1.2;
+}
+
+.tree-transfer-hint {
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-dim);
+  font-size: 11px;
+  font-family: var(--mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.transfer-panel {
+  border-top: 1px solid var(--border);
+  background: #12181f;
+  max-height: 160px;
+  overflow: auto;
+  flex: none;
+}
+
+.transfer-panel-header {
+  padding: 6px 12px 2px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+}
+
+.transfer-list {
+  list-style: none;
+  margin: 0;
+  padding: 4px 10px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.transfer-item-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: space-between;
+}
+
+.transfer-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.transfer-dir {
+  color: var(--text-dim);
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-right: 4px;
+}
+
+.transfer-cancel {
+  flex: none;
+  font-size: 10px;
+  padding: 2px 6px;
+}
+
+.transfer-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.transfer-bar-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.12s linear;
+}
+
+.transfer-item.status-error .transfer-bar-fill {
+  background: var(--danger);
+}
+
+.transfer-item.status-canceled .transfer-bar-fill {
+  background: var(--text-dim);
+}
+
+.transfer-meta {
+  margin-top: 3px;
+  font-size: 10px;
+  font-family: var(--mono);
+  color: var(--text-dim);
+}
+
+.transfer-item.status-error .transfer-meta {
+  color: var(--danger);
+}
+
 .main-pane {
   display: flex;
   flex-direction: column;

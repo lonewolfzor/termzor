@@ -1,10 +1,13 @@
+import { randomUUID } from 'node:crypto'
+import { basename, join } from 'node:path'
 import { writeFile } from 'node:fs/promises'
 import { ipcMain, BrowserWindow, dialog } from 'electron'
 import type {
   ConnectProgressEvent,
   SessionInfo,
   TailChunk,
-  TailEnded
+  TailEnded,
+  TransferProgressEvent
 } from '../shared/types'
 import {
   appLog,
@@ -14,6 +17,7 @@ import {
   redactSecrets
 } from './app-log'
 import { parseConnectTarget } from './ssh/config'
+import { TransferAbortedError } from './ssh/sftp'
 import { SshSession } from './ssh/session'
 
 const sessions = new Map<string, SshSession>()
@@ -223,6 +227,127 @@ export function registerIpc(): void {
   )
 
   ipcMain.handle(
+    'termzor:startUpload',
+    async (_e, sessionId: string, localPaths: string[], remoteDir: string) => {
+      const session = mustSession(sessionId)
+      const paths = Array.isArray(localPaths)
+        ? localPaths.filter((p) => typeof p === 'string' && p.trim())
+        : []
+      if (paths.length === 0) return []
+      const dir = String(remoteDir || '').trim() || '/'
+      const results: Array<{ transferId: string }> = []
+
+      for (const localPath of paths) {
+        const transferId = randomUUID()
+        const label = basename(localPath)
+        results.push({ transferId })
+        void runTransfer({
+          transferId,
+          sessionId,
+          direction: 'upload',
+          localPath,
+          remotePath: dir,
+          label,
+          run: (onProgress) =>
+            session.upload(transferId, localPath, dir, onProgress)
+        })
+      }
+      return results
+    }
+  )
+
+  ipcMain.handle(
+    'termzor:startDownload',
+    async (
+      event,
+      sessionId: string,
+      remotePath: string,
+      isDirectory: boolean
+    ) => {
+      const session = mustSession(sessionId)
+      const remote = String(remotePath || '').trim()
+      if (!remote) throw new Error('Remote path required')
+      const win = BrowserWindow.fromWebContents(event.sender)
+      const name = basename(remote) || 'download'
+
+      let localPath: string
+      if (isDirectory) {
+        const options: Electron.OpenDialogOptions = {
+          title: `Download folder “${name}” into…`,
+          properties: ['openDirectory', 'createDirectory']
+        }
+        const picked = win
+          ? await dialog.showOpenDialog(win, options)
+          : await dialog.showOpenDialog(options)
+        if (picked.canceled || !picked.filePaths[0]) {
+          return { transferId: '', canceled: true as const }
+        }
+        localPath = join(picked.filePaths[0], name)
+      } else {
+        const options: Electron.SaveDialogOptions = {
+          title: 'Download remote file',
+          defaultPath: name
+        }
+        const picked = win
+          ? await dialog.showSaveDialog(win, options)
+          : await dialog.showSaveDialog(options)
+        if (picked.canceled || !picked.filePath) {
+          return { transferId: '', canceled: true as const }
+        }
+        localPath = picked.filePath
+      }
+
+      const transferId = randomUUID()
+      void runTransfer({
+        transferId,
+        sessionId,
+        direction: 'download',
+        localPath,
+        remotePath: remote,
+        label: name,
+        run: (onProgress) =>
+          session.download(transferId, remote, localPath, onProgress)
+      })
+      return { transferId, canceled: false as const, localPath }
+    }
+  )
+
+  ipcMain.handle('termzor:cancelTransfer', async (_e, transferId: string) => {
+    const id = String(transferId || '')
+    for (const session of sessions.values()) {
+      if (session.cancelTransfer(id)) {
+        appLog.info('sftp', `cancel transfer ${id.slice(0, 8)}`)
+        return { ok: true }
+      }
+    }
+    return { ok: false }
+  })
+
+  ipcMain.handle(
+    'termzor:renameRemote',
+    async (_e, sessionId: string, fromPath: string, toPath: string) => {
+      try {
+        const result = await mustSession(sessionId).renameRemote(
+          fromPath,
+          toPath
+        )
+        appLog.info(
+          'sftp',
+          `${shortId(sessionId)} rename ${fromPath} → ${toPath}`
+        )
+        return result
+      } catch (err) {
+        appLog.exception(
+          'sftp',
+          `${shortId(sessionId)} rename ${fromPath} → ${toPath}`,
+          err
+        )
+        throw err
+      }
+    }
+  )
+
+  ipcMain.handle(
     'termzor:startTail',
     async (
       _e,
@@ -369,6 +494,102 @@ function mustSession(sessionId: string): SshSession {
   const session = sessions.get(sessionId)
   if (!session) throw new Error(`Unknown session: ${sessionId}`)
   return session
+}
+
+function emitTransfer(event: TransferProgressEvent): void {
+  broadcast('termzor:transferProgress', event)
+}
+
+async function runTransfer(opts: {
+  transferId: string
+  sessionId: string
+  direction: TransferProgressEvent['direction']
+  localPath: string
+  remotePath: string
+  label: string
+  run: (
+    onProgress: (info: {
+      bytesTransferred: number
+      bytesTotal: number
+      filesDone: number
+      filesTotal: number
+      currentLocal: string
+      currentRemote: string
+    }) => void
+  ) => Promise<unknown>
+}): Promise<void> {
+  const base: Omit<TransferProgressEvent, 'status' | 'error'> = {
+    transferId: opts.transferId,
+    sessionId: opts.sessionId,
+    direction: opts.direction,
+    localPath: opts.localPath,
+    remotePath: opts.remotePath,
+    label: opts.label,
+    bytesTransferred: 0,
+    bytesTotal: 0,
+    filesDone: 0,
+    filesTotal: 1
+  }
+
+  let latest: TransferProgressEvent = { ...base, status: 'running' }
+  emitTransfer(latest)
+  appLog.info(
+    'sftp',
+    `${shortId(opts.sessionId)} ${opts.direction} start ${opts.label} id=${opts.transferId.slice(0, 8)}`
+  )
+
+  let lastEmit = 0
+  try {
+    await opts.run((info) => {
+      const now = Date.now()
+      const finished =
+        info.bytesTotal > 0 && info.bytesTransferred >= info.bytesTotal
+      if (!finished && now - lastEmit < 80) return
+      lastEmit = now
+      latest = {
+        ...base,
+        localPath: info.currentLocal || opts.localPath,
+        remotePath: info.currentRemote || opts.remotePath,
+        bytesTransferred: info.bytesTransferred,
+        bytesTotal: info.bytesTotal,
+        filesDone: info.filesDone,
+        filesTotal: info.filesTotal,
+        status: 'running'
+      }
+      emitTransfer(latest)
+    })
+    emitTransfer({
+      ...latest,
+      bytesTransferred:
+        latest.bytesTotal > 0 ? latest.bytesTotal : latest.bytesTransferred,
+      filesDone: latest.filesTotal,
+      status: 'done'
+    })
+    appLog.info(
+      'sftp',
+      `${shortId(opts.sessionId)} ${opts.direction} done ${opts.label} id=${opts.transferId.slice(0, 8)}`
+    )
+  } catch (err) {
+    if (err instanceof TransferAbortedError) {
+      emitTransfer({ ...latest, status: 'canceled' })
+      appLog.info(
+        'sftp',
+        `${shortId(opts.sessionId)} ${opts.direction} canceled ${opts.label}`
+      )
+      return
+    }
+    const message = err instanceof Error ? err.message : String(err)
+    emitTransfer({
+      ...latest,
+      status: 'error',
+      error: redactSecrets(message)
+    })
+    appLog.exception(
+      'sftp',
+      `${shortId(opts.sessionId)} ${opts.direction} ${opts.label}`,
+      err
+    )
+  }
 }
 
 export async function disconnectAll(): Promise<void> {
