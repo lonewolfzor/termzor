@@ -62,14 +62,12 @@ export default function PathBookmarks({
           }
           onClick={() => selectedPath && addPath(selectedPath)}
         >
-          + Selected
+          +
         </button>
       </div>
       <ul className="bookmarks-list">
         {bookmarks.length === 0 && (
-          <li className="bookmarks-empty">
-            Bookmark common paths (e.g. logs). Click to jump the tree.
-          </li>
+          <li className="bookmarks-empty">Click + to bookmark the selection</li>
         )}
         {bookmarks.map((bm) => (
           <li key={bm.id} className="bookmarks-item">
@@ -104,8 +102,9 @@ export default function PathBookmarks({
         <input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="/path/to/bookmark"
+          placeholder="/path…"
           spellCheck={false}
+          aria-label="Bookmark path"
         />
         <button type="submit" className="secondary" disabled={!draft.trim()}>
           Add
