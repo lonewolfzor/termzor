@@ -1,12 +1,21 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
+import {
+  contextBridge,
+  ipcRenderer,
+  webUtils,
+  type IpcRendererEvent
+} from 'electron'
 import type {
   AuthPromptEvent,
   ConnectProgressEvent,
   OpenRemoteFileResult,
+  RenameRemoteResult,
   SessionInfo,
+  StartDownloadResult,
+  StartUploadResult,
   TailChunk,
   TailEnded,
   TermzorApi,
+  TransferProgressEvent,
   RemoteDirEntry
 } from '../shared/types'
 
@@ -56,6 +65,30 @@ const api: TermzorApi = {
     ),
   saveLocalFile: (defaultName, content) =>
     ipcRenderer.invoke('termzor:saveLocalFile', defaultName, content),
+  getPathForFile: (file) => webUtils.getPathForFile(file),
+  startUpload: (sessionId, localPaths, remoteDir) =>
+    ipcRenderer.invoke(
+      'termzor:startUpload',
+      sessionId,
+      localPaths,
+      remoteDir
+    ) as Promise<StartUploadResult[]>,
+  startDownload: (sessionId, remotePath, isDirectory) =>
+    ipcRenderer.invoke(
+      'termzor:startDownload',
+      sessionId,
+      remotePath,
+      isDirectory
+    ) as Promise<StartDownloadResult>,
+  cancelTransfer: (transferId) =>
+    ipcRenderer.invoke('termzor:cancelTransfer', transferId),
+  renameRemote: (sessionId, fromPath, toPath) =>
+    ipcRenderer.invoke(
+      'termzor:renameRemote',
+      sessionId,
+      fromPath,
+      toPath
+    ) as Promise<RenameRemoteResult>,
   startTail: (sessionId, remotePath, options) =>
     ipcRenderer.invoke('termzor:startTail', sessionId, remotePath, options),
   stopTail: (sessionId, tailId) =>
@@ -80,7 +113,9 @@ const api: TermzorApi = {
   onTerminalData: (cb) =>
     subscribe<{ sessionId: string; data: string }>('termzor:terminalData', cb),
   onTailChunk: (cb) => subscribe<TailChunk>('termzor:tailChunk', cb),
-  onTailEnded: (cb) => subscribe<TailEnded>('termzor:tailEnded', cb)
+  onTailEnded: (cb) => subscribe<TailEnded>('termzor:tailEnded', cb),
+  onTransferProgress: (cb) =>
+    subscribe<TransferProgressEvent>('termzor:transferProgress', cb)
 }
 
 contextBridge.exposeInMainWorld('termzor', api)

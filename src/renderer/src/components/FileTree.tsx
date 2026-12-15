@@ -4,12 +4,15 @@ import {
   useMemo,
   useRef,
   useState,
-  type FormEvent
+  type DragEvent,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent
 } from 'react'
 import type { RemoteDirEntry } from '../../../shared/types'
 import { isLikelyLogPath } from '../lib/files'
 import {
   isUnderPath,
+  joinRemote,
   normalizeAbsPath,
   parentPath
 } from '../lib/paths'
@@ -37,11 +40,17 @@ interface TreeNodeProps {
   nameFilter: string
   sortMode: TreeSortMode
   refreshToken: number
+  dropTargetPath: string | null
+  renamingPath: string | null
   onSelect: (entry: RemoteDirEntry) => void
   onOpenEdit: (entry: RemoteDirEntry) => void
   onOpenTail: (entry: RemoteDirEntry) => void
+  onDropUpload: (remoteDir: string, files: FileList) => void
+  onRenameSubmit: (entry: RemoteDirEntry, nextName: string) => Promise<void>
+  onRenameCancel: () => void
   contextMenu: ContextMenuState | null
   setContextMenu: (menu: ContextMenuState | null) => void
+  setDropTargetPath: (path: string | null) => void
 }
 
 interface ContextMenuState {
@@ -57,6 +66,8 @@ const QUICK_ROOTS = [
   { id: 'var', label: '/var', path: '/var' },
   { id: 'varlog', label: '/var/log', path: '/var/log' }
 ]
+
+const REMOTE_DRAG_MIME = 'application/x-termzor-remote'
 
 function nameMatches(filter: string, name: string): boolean {
   if (!filter.trim()) return true
@@ -78,6 +89,21 @@ function filterEntries(
   )
 }
 
+function localPathsFromFileList(files: FileList): string[] {
+  const paths: string[] = []
+  for (let i = 0; i < files.length; i++) {
+    const file = files.item(i)
+    if (!file) continue
+    try {
+      const p = window.termzor.getPathForFile(file)
+      if (p) paths.push(p)
+    } catch {
+      // Skip entries Electron cannot resolve to a path.
+    }
+  }
+  return paths
+}
+
 function TreeNode({
   sessionId,
   entry,
@@ -87,18 +113,29 @@ function TreeNode({
   nameFilter,
   sortMode,
   refreshToken,
+  dropTargetPath,
+  renamingPath,
   onSelect,
   onOpenEdit,
   onOpenTail,
+  onDropUpload,
+  onRenameSubmit,
+  onRenameCancel,
   contextMenu,
-  setContextMenu
+  setContextMenu,
+  setDropTargetPath
 }: TreeNodeProps): JSX.Element | null {
   const [expanded, setExpanded] = useState(false)
   const [children, setChildren] = useState<RemoteDirEntry[] | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [renameDraft, setRenameDraft] = useState(entry.name)
+  const [renameBusy, setRenameBusy] = useState(false)
+  const [renameError, setRenameError] = useState<string | null>(null)
   const rowRef = useRef<HTMLDivElement>(null)
+  const renameInputRef = useRef<HTMLInputElement>(null)
   const lastRefreshRef = useRef(refreshToken)
+  const renaming = renamingPath === entry.path
 
   const loadChildren = useCallback(async () => {
     if (!entry.isDirectory && !entry.isSymlink) return
@@ -153,6 +190,17 @@ function TreeNode({
     rowRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [selectedPath, entry.path])
 
+  useEffect(() => {
+    if (!renaming) return
+    setRenameDraft(entry.name)
+    setRenameError(null)
+    const id = window.setTimeout(() => {
+      renameInputRef.current?.focus()
+      renameInputRef.current?.select()
+    }, 0)
+    return () => window.clearTimeout(id)
+  }, [renaming, entry.name])
+
   const visibleChildren = useMemo(() => {
     if (!children) return null
     return sortRemoteEntries(filterEntries(children, nameFilter), sortMode)
@@ -171,6 +219,7 @@ function TreeNode({
   }
 
   const onDoubleClick = (): void => {
+    if (renaming) return
     if (entry.isDirectory || entry.isSymlink) {
       void toggle()
       return
@@ -179,20 +228,101 @@ function TreeNode({
     else onOpenEdit(entry)
   }
 
+  const canDrop = entry.isDirectory || entry.isSymlink
+  const dropActive = dropTargetPath === entry.path
+
+  const onDragOverRow = (e: DragEvent): void => {
+    if (!canDrop) return
+    if (![...e.dataTransfer.types].includes('Files')) return
+    e.preventDefault()
+    e.stopPropagation()
+    e.dataTransfer.dropEffect = 'copy'
+    setDropTargetPath(entry.path)
+  }
+
+  const onDropRow = (e: DragEvent): void => {
+    if (!canDrop) return
+    e.preventDefault()
+    e.stopPropagation()
+    setDropTargetPath(null)
+    if (e.dataTransfer.files?.length) {
+      onDropUpload(entry.path, e.dataTransfer.files)
+    }
+  }
+
+  const commitRename = async (): Promise<void> => {
+    if (renameBusy) return
+    const next = renameDraft.trim()
+    if (!next || next === entry.name) {
+      onRenameCancel()
+      return
+    }
+    if (next.includes('/')) {
+      setRenameError('Name cannot contain /')
+      return
+    }
+    setRenameBusy(true)
+    setRenameError(null)
+    try {
+      await onRenameSubmit(entry, next)
+    } catch (err) {
+      setRenameError(err instanceof Error ? err.message : String(err))
+      setRenameBusy(false)
+      return
+    }
+    setRenameBusy(false)
+  }
+
+  const onRenameKey = (e: ReactKeyboardEvent<HTMLInputElement>): void => {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      void commitRename()
+    } else if (e.key === 'Escape') {
+      e.preventDefault()
+      onRenameCancel()
+    }
+  }
+
   return (
     <div className="tree-node">
       <div
         ref={rowRef}
-        className={`tree-row${selectedPath === entry.path ? ' active' : ''}`}
+        className={`tree-row${selectedPath === entry.path ? ' active' : ''}${
+          dropActive ? ' drop-target' : ''
+        }`}
         style={{ paddingLeft: 8 + depth * 14 }}
+        draggable={!renaming}
         onClick={() => onSelect(entry)}
         onDoubleClick={onDoubleClick}
         onContextMenu={(e) => {
-          if (entry.isDirectory) return
           e.preventDefault()
           onSelect(entry)
           setContextMenu({ x: e.clientX, y: e.clientY, entry })
         }}
+        onDragStart={(e) => {
+          if (renaming) {
+            e.preventDefault()
+            return
+          }
+          e.dataTransfer.setData(
+            REMOTE_DRAG_MIME,
+            JSON.stringify({
+              sessionId,
+              path: entry.path,
+              name: entry.name,
+              isDirectory: entry.isDirectory || entry.isSymlink
+            })
+          )
+          e.dataTransfer.setData('text/plain', entry.path)
+          e.dataTransfer.effectAllowed = 'copy'
+        }}
+        onDragOver={onDragOverRow}
+        onDragLeave={(e) => {
+          if (!canDrop) return
+          if (e.currentTarget.contains(e.relatedTarget as Node)) return
+          if (dropTargetPath === entry.path) setDropTargetPath(null)
+        }}
+        onDrop={onDropRow}
       >
         <button
           type="button"
@@ -208,9 +338,31 @@ function TreeNode({
         <span className={`tree-icon${entry.isDirectory ? ' dir' : ''}`}>
           {entry.isDirectory ? 'd' : entry.isSymlink ? 'l' : 'f'}
         </span>
-        <span className="tree-name" title={entry.path}>
-          {entry.name}
-        </span>
+        {renaming ? (
+          <span className="tree-rename">
+            <input
+              ref={renameInputRef}
+              className="tree-rename-input"
+              value={renameDraft}
+              disabled={renameBusy}
+              spellCheck={false}
+              aria-label="Rename"
+              onClick={(e) => e.stopPropagation()}
+              onChange={(e) => setRenameDraft(e.target.value)}
+              onKeyDown={onRenameKey}
+              onBlur={() => {
+                if (!renameBusy) void commitRename()
+              }}
+            />
+            {renameError && (
+              <span className="tree-rename-error">{renameError}</span>
+            )}
+          </span>
+        ) : (
+          <span className="tree-name" title={entry.path}>
+            {entry.name}
+          </span>
+        )}
       </div>
       {expanded && (
         <div>
@@ -255,11 +407,17 @@ function TreeNode({
               nameFilter={nameFilter}
               sortMode={sortMode}
               refreshToken={refreshToken}
+              dropTargetPath={dropTargetPath}
+              renamingPath={renamingPath}
               onSelect={onSelect}
               onOpenEdit={onOpenEdit}
               onOpenTail={onOpenTail}
+              onDropUpload={onDropUpload}
+              onRenameSubmit={onRenameSubmit}
+              onRenameCancel={onRenameCancel}
               contextMenu={contextMenu}
               setContextMenu={setContextMenu}
+              setDropTargetPath={setDropTargetPath}
             />
           ))}
         </div>
@@ -303,6 +461,9 @@ export default function FileTree({
   const [nameFilter, setNameFilter] = useState('')
   const [sortMode, setSortMode] = useState<TreeSortMode>(() => loadTreeSortMode())
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
+  const [dropTargetPath, setDropTargetPath] = useState<string | null>(null)
+  const [renamingPath, setRenamingPath] = useState<string | null>(null)
+  const [transferHint, setTransferHint] = useState<string | null>(null)
   const [escalateCommand, setEscalateCommand] = useState(() =>
     loadRootEscalateCommand()
   )
@@ -321,6 +482,8 @@ export default function FileTree({
     setRevealPath(null)
     setSelectedPath(null)
     setRootError(null)
+    setRenamingPath(null)
+    setDropTargetPath(null)
   }, [sessionId, homePath])
 
   // Hide escalate panel when Root mode chrome is turned off in Settings.
@@ -359,6 +522,21 @@ export default function FileTree({
     void loadRoot({ soft: false, path: treeRoot })
   }, [sessionId, treeRoot, loadRoot])
 
+  const softRefresh = useCallback((): void => {
+    setRefreshToken((n) => n + 1)
+    void loadRoot({ soft: true })
+  }, [loadRoot])
+
+  // Refresh tree when uploads for this session finish.
+  useEffect(() => {
+    return window.termzor.onTransferProgress((event) => {
+      if (event.sessionId !== sessionId) return
+      if (event.status !== 'done') return
+      if (event.direction !== 'upload') return
+      softRefresh()
+    })
+  }, [sessionId, softRefresh])
+
   const setRoot = (nextRaw: string): void => {
     const next = normalizeAbsPath(nextRaw)
     setTreeRoot(next)
@@ -379,8 +557,7 @@ export default function FileTree({
   }
 
   const onRefresh = (): void => {
-    setRefreshToken((n) => n + 1)
-    void loadRoot({ soft: true })
+    softRefresh()
   }
 
   useEffect(() => {
@@ -388,12 +565,14 @@ export default function FileTree({
     const close = (): void => setContextMenu(null)
     window.addEventListener('click', close)
     window.addEventListener('scroll', close, true)
-    window.addEventListener('keydown', (e) => {
+    const onKey = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') close()
-    })
+    }
+    window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('click', close)
       window.removeEventListener('scroll', close, true)
+      window.removeEventListener('keydown', onKey)
     }
   }, [contextMenu])
 
@@ -458,6 +637,72 @@ export default function FileTree({
     setEscalateCommand(resetRootEscalateCommand())
   }
 
+  const startUpload = async (
+    remoteDir: string,
+    files: FileList | string[]
+  ): Promise<void> => {
+    const paths = Array.isArray(files)
+      ? files
+      : localPathsFromFileList(files)
+    if (paths.length === 0) {
+      setTransferHint('Could not resolve local path(s) for upload')
+      return
+    }
+    setTransferHint(
+      `Uploading ${paths.length} item${paths.length === 1 ? '' : 's'} → ${remoteDir}`
+    )
+    try {
+      await window.termzor.startUpload(sessionId, paths, remoteDir)
+    } catch (err) {
+      setTransferHint(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const startDownload = async (entry: RemoteDirEntry): Promise<void> => {
+    setTransferHint(`Download “${entry.name}”…`)
+    try {
+      const result = await window.termzor.startDownload(
+        sessionId,
+        entry.path,
+        entry.isDirectory || entry.isSymlink
+      )
+      if (result.canceled) {
+        setTransferHint(null)
+        return
+      }
+      setTransferHint(`Downloading ${entry.name}…`)
+    } catch (err) {
+      setTransferHint(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const onRenameSubmit = async (
+    entry: RemoteDirEntry,
+    nextName: string
+  ): Promise<void> => {
+    const parent = parentPath(entry.path) ?? '/'
+    const toPath = joinRemote(parent, nextName)
+    await window.termzor.renameRemote(sessionId, entry.path, toPath)
+    setRenamingPath(null)
+    setSelectedPath(toPath)
+    softRefresh()
+  }
+
+  // F2 rename when a row is selected.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key !== 'F2') return
+      if (renamingPath) return
+      if (!selectedPath) return
+      const tag = (e.target as HTMLElement | null)?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return
+      e.preventDefault()
+      setRenamingPath(selectedPath)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selectedPath, renamingPath])
+
   const filterActive = nameFilter.trim().length > 0
   const shownRoot = useMemo(() => {
     const filtered = !filterActive
@@ -478,6 +723,7 @@ export default function FileTree({
 
   const atFilesystemRoot = treeRoot === '/'
   const atHome = normalizeAbsPath(treeRoot) === normalizeAbsPath(homePath)
+  const treeDropActive = dropTargetPath === treeRoot
 
   return (
     <div
@@ -665,7 +911,31 @@ export default function FileTree({
           {filterActive ? 'filtered' : `${entries.length}`}
         </span>
       </div>
-      <div className="tree">
+      {transferHint && (
+        <div className="tree-transfer-hint" title={transferHint}>
+          {transferHint}
+        </div>
+      )}
+      <div
+        className={`tree${treeDropActive ? ' drop-target' : ''}`}
+        onDragOver={(e) => {
+          if (![...e.dataTransfer.types].includes('Files')) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+          setDropTargetPath(treeRoot)
+        }}
+        onDragLeave={(e) => {
+          if (e.currentTarget.contains(e.relatedTarget as Node)) return
+          if (dropTargetPath === treeRoot) setDropTargetPath(null)
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          setDropTargetPath(null)
+          if (e.dataTransfer.files?.length) {
+            void startUpload(treeRoot, e.dataTransfer.files)
+          }
+        }}
+      >
         {loading && <div className="tree-empty">Loading tree…</div>}
         {error && (
           <div className="tree-empty" style={{ color: 'var(--danger)' }}>
@@ -682,7 +952,9 @@ export default function FileTree({
           </div>
         )}
         {!loading && !error && entries.length === 0 && (
-          <div className="tree-empty">Empty directory.</div>
+          <div className="tree-empty">
+            Empty directory. Drop local files here to upload.
+          </div>
         )}
         {!loading &&
           !error &&
@@ -706,14 +978,22 @@ export default function FileTree({
             nameFilter={nameFilter}
             sortMode={sortMode}
             refreshToken={refreshToken}
+            dropTargetPath={dropTargetPath}
+            renamingPath={renamingPath}
             onSelect={(e) => {
               setSelectedPath(e.path)
               setRevealPath(null)
             }}
             onOpenEdit={onOpenEdit}
             onOpenTail={onOpenTail}
+            onDropUpload={(dir, files) => {
+              void startUpload(dir, files)
+            }}
+            onRenameSubmit={onRenameSubmit}
+            onRenameCancel={() => setRenamingPath(null)}
             contextMenu={contextMenu}
             setContextMenu={setContextMenu}
+            setDropTargetPath={setDropTargetPath}
           />
         ))}
       </div>
@@ -729,24 +1009,59 @@ export default function FileTree({
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onClick={(e) => e.stopPropagation()}
         >
+          {!(contextMenu.entry.isDirectory || contextMenu.entry.isSymlink) && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenEdit(contextMenu.entry)
+                  setContextMenu(null)
+                }}
+              >
+                Open / edit
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenTail(contextMenu.entry)
+                  setContextMenu(null)
+                }}
+              >
+                Live tail
+              </button>
+            </>
+          )}
           <button
             type="button"
             onClick={() => {
-              onOpenEdit(contextMenu.entry)
+              setRenamingPath(contextMenu.entry.path)
               setContextMenu(null)
             }}
           >
-            Open / edit
+            Rename
           </button>
           <button
             type="button"
             onClick={() => {
-              onOpenTail(contextMenu.entry)
+              void startDownload(contextMenu.entry)
               setContextMenu(null)
             }}
           >
-            Live tail
+            Download…
           </button>
+          {(contextMenu.entry.isDirectory || contextMenu.entry.isSymlink) && (
+            <button
+              type="button"
+              onClick={() => {
+                setTransferHint(
+                  `Drop files onto “${contextMenu.entry.name}” to upload`
+                )
+                setContextMenu(null)
+              }}
+            >
+              Upload into… (drop files)
+            </button>
+          )}
         </div>
       )}
     </div>

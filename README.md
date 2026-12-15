@@ -47,6 +47,7 @@ npm run dev
 11. **Root mode** — off the main chrome by default. Enable **Show Root mode** under top-bar **Settings**; then the sidebar shows the red **ROOT MODE** control and escalate-command settings (default `sudo su`; **Reset** clears older `sudo -i` localStorage). Enabling Root opens a shell PTY for that command; live-tail uses plain `sudo -- tail`. Tree/SFTP stays as your login user.
 12. **App logs** — top-bar **Logs** menu: copy recent diagnostics, export a `.log`, or open the log folder. Covers connect, SSH/ProxyJump presence, SFTP, tree, tail, and save/edit errors (secrets redacted).
 13. **Multi-host sessions** — each **Connect** opens another host tab (status dot, Reconnect, × to close). Closing one session leaves the others running; editor/live-tail tabs stay per host.
+14. **SFTP transfers + rename** — drop local files/folders onto a remote directory (or the tree root) to upload via SFTP (not SCP). Right-click **Download…** for files/folders (save / pick destination). Progress bar + **Cancel** appear above the micro-terminal. Right-click **Rename** (or F2) for files and folders.
 
 Auth / Root-mode escalate prompts appear in the **micro-terminal** dock at the bottom.
 

@@ -15,6 +15,7 @@ import MicroTerminal from './components/MicroTerminal'
 import SettingsMenu from './components/SettingsMenu'
 import SidebarResizeHandle from './components/SidebarResizeHandle'
 import TabStrip, { type EditorTab } from './components/TabStrip'
+import TransferProgress from './components/TransferProgress'
 
 function basename(path: string): string {
   const parts = path.split('/').filter(Boolean)
@@ -656,6 +657,8 @@ export default function App(): JSX.Element {
           </div>
         </section>
       </div>
+
+      <TransferProgress sessionId={session?.sessionId ?? null} />
 
       <MicroTerminal
         sessionId={

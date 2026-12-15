@@ -23,10 +23,15 @@ import {
 } from './proxy-sock'
 import type { OpenRemoteFileResult } from '../../shared/types'
 import {
+  downloadPath,
   listDir,
   openRemoteTextFile,
   readFileUtf8,
   realpath,
+  renameRemote as sftpRename,
+  TransferAbortedError,
+  uploadPath,
+  type TransferProgressFn,
   writeRemoteTextFile
 } from './sftp'
 import { startRemoteTail, type TailHandle } from './tail'
@@ -57,6 +62,7 @@ export class SshSession {
   private pendingAuth: PendingAuth | null = null
   private authBuffer = ''
   private tails = new Map<string, TailHandle>()
+  private transferAbort = new Map<string, AbortController>()
   private agentInfo: AgentResolveResult | null = null
   /** Interactive shell PTY for Root mode escalate (micro-terminal). */
   private shellStream: ClientChannel | null = null
@@ -508,6 +514,84 @@ export class SshSession {
     return writeRemoteTextFile(this.sftp!, remotePath, content)
   }
 
+  async renameRemote(
+    fromPath: string,
+    toPath: string
+  ): Promise<{ fromPath: string; toPath: string }> {
+    this.assertReady()
+    if (fromPath === toPath) return { fromPath, toPath }
+    if (!toPath || toPath === '/') {
+      throw new Error('Invalid rename destination')
+    }
+    await sftpRename(this.sftp!, fromPath, toPath)
+    return { fromPath, toPath }
+  }
+
+  /**
+   * Upload a local file/directory into remoteDir via SFTP (not SCP).
+   * Progress callbacks are throttled by the caller; cancel via transferId.
+   */
+  async upload(
+    transferId: string,
+    localPath: string,
+    remoteDir: string,
+    onProgress: TransferProgressFn
+  ): Promise<{ remotePath: string }> {
+    this.assertReady()
+    const ac = new AbortController()
+    this.transferAbort.set(transferId, ac)
+    try {
+      return await uploadPath(
+        this.sftp!,
+        localPath,
+        remoteDir,
+        onProgress,
+        ac.signal
+      )
+    } catch (err) {
+      if (err instanceof TransferAbortedError || ac.signal.aborted) {
+        throw new TransferAbortedError()
+      }
+      throw err
+    } finally {
+      this.transferAbort.delete(transferId)
+    }
+  }
+
+  async download(
+    transferId: string,
+    remotePath: string,
+    localPath: string,
+    onProgress: TransferProgressFn
+  ): Promise<{ localPath: string }> {
+    this.assertReady()
+    const ac = new AbortController()
+    this.transferAbort.set(transferId, ac)
+    try {
+      return await downloadPath(
+        this.sftp!,
+        remotePath,
+        localPath,
+        onProgress,
+        ac.signal
+      )
+    } catch (err) {
+      if (err instanceof TransferAbortedError || ac.signal.aborted) {
+        throw new TransferAbortedError()
+      }
+      throw err
+    } finally {
+      this.transferAbort.delete(transferId)
+    }
+  }
+
+  cancelTransfer(transferId: string): boolean {
+    const ac = this.transferAbort.get(transferId)
+    if (!ac) return false
+    ac.abort()
+    return true
+  }
+
   startTail(
     remotePath: string,
     onChunk: (tailId: string, data: string) => void,
@@ -546,6 +630,10 @@ export class SshSession {
       handle.stop()
     }
     this.tails.clear()
+    for (const ac of this.transferAbort.values()) {
+      ac.abort()
+    }
+    this.transferAbort.clear()
     this.stopShell()
     this.sftp = null
     this.client.end()
