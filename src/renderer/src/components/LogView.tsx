@@ -49,6 +49,17 @@ async function writeClipboard(text: string): Promise<boolean> {
   }
 }
 
+interface LogContextMenuState {
+  x: number
+  y: number
+  /** Captured at open so clicking the menu cannot clear a text selection. */
+  nativeText: string
+  /** Highlighted-row indices at open (same copy model as ⌘/Ctrl+C). */
+  selectedIndices: number[]
+  /** Line under the cursor when the menu opened (fallback if nothing else). */
+  lineIndex: number | null
+}
+
 const LineRow = memo(function LineRow({
   line,
   index,
@@ -77,7 +88,11 @@ const LineRow = memo(function LineRow({
       }}
       role={matched ? 'option' : undefined}
       aria-selected={matched ? selected : undefined}
-      title={matched ? 'Click to select · use Copy or ⌘/Ctrl+C' : undefined}
+      title={
+        matched
+          ? 'Click to select · Copy, right-click, or ⌘/Ctrl+C'
+          : 'Select text or right-click to copy'
+      }
     >
       <div className="log-line-text">
         {segments.map((seg, i) =>
@@ -121,6 +136,9 @@ export default function LogView({
   const [menuOpen, setMenuOpen] = useState(false)
   const [selected, setSelected] = useState<Set<number>>(() => new Set())
   const [copyFlash, setCopyFlash] = useState<string | null>(null)
+  const [contextMenu, setContextMenu] = useState<LogContextMenuState | null>(
+    null
+  )
   const [saving, setSaving] = useState(false)
   const [filter, setFilter] = useState<LogFilter>({
     query: '',
@@ -188,6 +206,42 @@ export default function LogView({
     if (!text) return
     const ok = await writeClipboard(text)
     flash(ok ? `Copied ${unique.length} line${unique.length === 1 ? '' : 's'}` : 'Copy failed')
+  }
+
+  /** Same priority as ⌘/Ctrl+C: native text selection, else highlighted rows, else line under cursor. */
+  const copyFromContext = async (menu: LogContextMenuState): Promise<void> => {
+    if (menu.nativeText.length > 0) {
+      const ok = await writeClipboard(menu.nativeText)
+      flash(ok ? 'Copied selection' : 'Copy failed')
+      return
+    }
+    if (menu.selectedIndices.length > 0) {
+      await copyIndices(menu.selectedIndices)
+      return
+    }
+    if (menu.lineIndex != null) {
+      await copyIndices([menu.lineIndex])
+    }
+  }
+
+  const openLogContextMenu = (event: ReactMouseEvent): void => {
+    event.preventDefault()
+    const row = (event.target as HTMLElement | null)?.closest?.(
+      '[data-line-index]'
+    )
+    const raw = row?.getAttribute('data-line-index')
+    const parsed = raw != null ? Number(raw) : NaN
+    const lineIndex = Number.isFinite(parsed) ? parsed : null
+    const nativeText = window.getSelection()?.toString() ?? ''
+    const selectedIndices = [...selectedRef.current]
+    if (!nativeText && selectedIndices.length === 0 && lineIndex == null) return
+    setContextMenu({
+      x: event.clientX,
+      y: event.clientY,
+      nativeText,
+      selectedIndices,
+      lineIndex
+    })
   }
 
   const snippetForSave = (): { text: string; label: string } | null => {
@@ -428,6 +482,22 @@ export default function LogView({
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
+  useEffect(() => {
+    if (!contextMenu) return
+    const close = (): void => setContextMenu(null)
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') close()
+    }
+    window.addEventListener('click', close)
+    window.addEventListener('scroll', close, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('scroll', close, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [contextMenu])
+
   const selectedCount = selected.size
   const saveDisabled =
     saving ||
@@ -562,6 +632,7 @@ export default function LogView({
         role="log"
         aria-live="polite"
         aria-multiselectable="true"
+        onContextMenu={openLogContextMenu}
       >
         {lines.length === 0 ? (
           <div className="log-line log-line-empty"> </div>
@@ -589,6 +660,27 @@ export default function LogView({
           ))
         )}
       </div>
+      {contextMenu && (
+        <div
+          className="app-context-menu"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          role="menu"
+          onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const menu = contextMenu
+              setContextMenu(null)
+              void copyFromContext(menu)
+            }}
+          >
+            Copy
+          </button>
+        </div>
+      )}
     </div>
   )
 }
