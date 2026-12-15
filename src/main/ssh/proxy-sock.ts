@@ -2,10 +2,11 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { Duplex } from 'node:stream'
 import type { ResolvedSshConfig } from './config'
 import { expandProxyCommand } from './config'
+import { sshChildEnv } from './agent-env'
 
 /**
  * Duplex wrapping a child process stdin/stdout for use as ssh2 `sock`.
- * Used when OpenSSH config supplies ProxyCommand (including ProxyJump expansion).
+ * Used when OpenSSH carries the TCP path (ProxyJump / ProxyCommand / ssh -W).
  */
 class ProcessSock extends Duplex {
   private child: ChildProcessWithoutNullStreams
@@ -27,7 +28,7 @@ class ProcessSock extends Duplex {
       if (code && code !== 0) {
         this.destroy(
           new Error(
-            `ProxyCommand exited with code ${code}${signal ? ` signal ${signal}` : ''}`
+            `OpenSSH tunnel exited with code ${code}${signal ? ` signal ${signal}` : ''}`
           )
         )
       } else {
@@ -36,7 +37,6 @@ class ProcessSock extends Duplex {
     })
     child.stderr.setEncoding('utf8')
     child.stderr.on('data', (chunk: string) => {
-      // Surface proxy noise for debugging without killing the stream.
       if (chunk.trim()) {
         this.emit('proxy-stderr', chunk)
       }
@@ -56,7 +56,7 @@ class ProcessSock extends Duplex {
     callback: (error?: Error | null) => void
   ): void {
     if (this.child.stdin.destroyed) {
-      callback(new Error('ProxyCommand stdin closed'))
+      callback(new Error('OpenSSH tunnel stdin closed'))
       return
     }
     this.child.stdin.write(chunk, callback)
@@ -78,28 +78,78 @@ class ProcessSock extends Duplex {
   }
 }
 
+export interface OpenTunnelOptions {
+  /** SSH_AUTH_SOCK for the OpenSSH child (Electron often lacks it). */
+  agentSock?: string
+  onStderr?: (line: string) => void
+}
+
 /**
- * Spawn OpenSSH ProxyCommand (already expanded by `ssh -G` for ProxyJump).
- * Returns a Duplex suitable for ssh2 Client `sock`.
+ * Preferred transport for jump / ProxyCommand hosts: let system OpenSSH open
+ * a stdio tunnel with the Host alias so ProxyJump, IdentityAgent, and agent
+ * sockets match CLI `ssh`.
+ *
+ *   ssh -W hostname:port hostAlias
+ */
+export function openSshAliasTunnel(
+  cfg: ResolvedSshConfig,
+  options: OpenTunnelOptions = {}
+): Duplex {
+  const target = `${cfg.hostname}:${cfg.port}`
+  const child = spawn(
+    'ssh',
+    [
+      // Stdio is the raw TCP stream to hostname:port through OpenSSH’s jump path.
+      '-W',
+      target,
+      // Non-interactive: avoid hanging on password/host-key prompts without a TTY.
+      '-o',
+      'BatchMode=yes',
+      cfg.hostAlias
+    ],
+    {
+      shell: false,
+      env: sshChildEnv(options.agentSock),
+      stdio: ['pipe', 'pipe', 'pipe']
+    }
+  ) as ChildProcessWithoutNullStreams
+
+  const sock = new ProcessSock(child)
+  if (options.onStderr) {
+    sock.on('proxy-stderr', options.onStderr)
+  }
+  return sock
+}
+
+/**
+ * Spawn OpenSSH ProxyCommand from `ssh -G` (fallback when -W path is unsuitable).
  */
 export function openProxySock(
   cfg: ResolvedSshConfig,
-  onStderr?: (line: string) => void
+  options: OpenTunnelOptions | ((line: string) => void) = {}
 ): Duplex {
   if (!cfg.proxyCommand) {
     throw new Error('openProxySock called without proxyCommand')
   }
 
+  const opts: OpenTunnelOptions =
+    typeof options === 'function' ? { onStderr: options } : options
+
   const command = expandProxyCommand(cfg.proxyCommand, cfg)
   const child = spawn(command, {
     shell: true,
-    env: process.env,
+    env: sshChildEnv(opts.agentSock),
     stdio: ['pipe', 'pipe', 'pipe']
   }) as ChildProcessWithoutNullStreams
 
   const sock = new ProcessSock(child)
-  if (onStderr) {
-    sock.on('proxy-stderr', onStderr)
+  if (opts.onStderr) {
+    sock.on('proxy-stderr', opts.onStderr)
   }
   return sock
+}
+
+/** True when OpenSSH should own the TCP path (jump / custom proxy). */
+export function needsOpenSshTunnel(cfg: ResolvedSshConfig): boolean {
+  return Boolean(cfg.proxyJump || cfg.proxyCommand)
 }

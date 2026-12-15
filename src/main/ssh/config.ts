@@ -8,6 +8,10 @@ export interface ResolvedSshConfig {
   user: string
   port: number
   identityFiles: string[]
+  /** OpenSSH IdentityAgent (path, SSH_AUTH_SOCK, or none). */
+  identityAgent?: string
+  /** OpenSSH IdentitiesOnly yes/no. */
+  identitiesOnly: boolean
   proxyCommand?: string
   proxyJump?: string
   raw: Record<string, string>
@@ -95,6 +99,10 @@ export function resolveSshConfig(hostAlias: string): Promise<ResolvedSshConfig> 
       const port = Number.parseInt(raw.port || '22', 10)
       const proxyCommand = raw.proxycommand?.trim() || undefined
       const proxyJump = raw.proxyjump?.trim() || undefined
+      const identityAgent = raw.identityagent?.trim() || undefined
+      const identitiesOnly = /^(yes|true|1)$/i.test(
+        (raw.identitiesonly || '').trim()
+      )
 
       resolve({
         hostAlias,
@@ -102,6 +110,8 @@ export function resolveSshConfig(hostAlias: string): Promise<ResolvedSshConfig> 
         user,
         port: Number.isFinite(port) ? port : 22,
         identityFiles,
+        identityAgent,
+        identitiesOnly,
         proxyCommand,
         proxyJump,
         raw

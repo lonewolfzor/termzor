@@ -1,6 +1,8 @@
 import { app, BrowserWindow, shell } from 'electron'
 import { join } from 'node:path'
 import { disconnectAll, registerIpc } from './ipc'
+import { ensureSshAuthSock } from './ssh/agent-env'
+import { appLog } from './app-log'
 
 const isDev = !app.isPackaged
 
@@ -41,6 +43,14 @@ app.whenReady().then(() => {
   if (process.platform === 'win32') {
     app.setAppUserModelId('app.termzor.desktop')
   }
+
+  // GUI launches often lack SSH_AUTH_SOCK; pull it from launchd / login shell early.
+  void ensureSshAuthSock().then((agent) => {
+    appLog.info(
+      'ssh',
+      `startup agent source=${agent.source} sock=${agent.socketPath && !agent.source.includes('missing') ? 'yes' : 'no'}`
+    )
+  })
 
   registerIpc()
   createWindow()

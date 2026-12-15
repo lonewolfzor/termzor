@@ -93,10 +93,13 @@ npm run dev
 ## How connect / jump works
 
 - Target box → host alias (optional `ssh ` prefix stripped).
-- Effective config from **system OpenSSH**: `ssh -G <alias>`.
-- If OpenSSH emits a `proxycommand` (including when you only set `ProxyJump`), Termzor spawns that command and feeds the duplex stream to `ssh2` as `sock`.
-- Auth prefers `SSH_AUTH_SOCK`, then `IdentityFile` keys from the resolved config.
+- Effective config from **system OpenSSH**: `ssh -G <alias>` (IdentityAgent, ProxyJump, etc.).
+- **Agent**: Electron often lacks `SSH_AUTH_SOCK` when launched from Dock/Finder. Termzor restores it from `IdentityAgent`, env, macOS `launchctl getenv`, or a login shell — then passes it to ssh2 and to OpenSSH children.
+- **ProxyJump**: tunnel via system `ssh -W host:port <alias>` (same jump/agent path as CLI). Plain `ProxyCommand` still uses the expanded command from `ssh -G`.
+- Final-host auth uses the agent (and IdentityFiles only when needed / `IdentitiesOnly`).
 - There are **no separate Termzor jump settings** — edit `~/.ssh/config` as you normally would.
+
+If connect times out on a jump host that works in Terminal, check **Logs** for `agent source=` / `sock=no`, or start Termzor from a terminal so it inherits the agent.
 
 ### ProxyJump on Linux CI / headless VMs
 

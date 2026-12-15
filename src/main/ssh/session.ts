@@ -7,7 +7,15 @@ import {
   resolveSshConfig,
   type ResolvedSshConfig
 } from './config'
-import { openProxySock } from './proxy-sock'
+import {
+  ensureSshAuthSock,
+  type AgentResolveResult
+} from './agent-env'
+import {
+  needsOpenSshTunnel,
+  openProxySock,
+  openSshAliasTunnel
+} from './proxy-sock'
 import type { OpenRemoteFileResult } from '../../shared/types'
 import {
   listDir,
@@ -17,6 +25,7 @@ import {
   writeRemoteTextFile
 } from './sftp'
 import { startRemoteTail, type TailHandle } from './tail'
+import { appLog } from '../app-log'
 
 export type SessionEvents = {
   onProgress: (status: string, message?: string) => void
@@ -43,6 +52,7 @@ export class SshSession {
   private pendingAuth: PendingAuth | null = null
   private authBuffer = ''
   private tails = new Map<string, TailHandle>()
+  private agentInfo: AgentResolveResult | null = null
   remoteHome = ''
   username = ''
   hostname = ''
@@ -72,7 +82,22 @@ export class SshSession {
     this.hostname = this.cfg.hostname
     this.port = this.cfg.port
 
-    // Log jump/proxy presence only — never the ProxyCommand string (may hold secrets).
+    this.agentInfo = await ensureSshAuthSock(this.cfg.identityAgent)
+    const agentPath = this.agentInfo.socketPath
+    const agentOk = Boolean(
+      agentPath && !this.agentInfo.disabled && !this.agentInfo.source.includes('missing')
+    )
+    appLog.info(
+      'ssh',
+      `${this.sessionId.slice(0, 8)} agent source=${this.agentInfo.source} sock=${agentOk ? 'yes' : 'no'} identityAgent=${this.cfg.identityAgent ? 'set' : 'default'} identitiesOnly=${this.cfg.identitiesOnly ? 'yes' : 'no'} proxyJump=${this.cfg.proxyJump ? 'yes' : 'no'} proxyCommand=${this.cfg.proxyCommand ? 'yes' : 'no'}`
+    )
+    if (!agentOk && !this.agentInfo.disabled) {
+      appLog.warn(
+        'ssh',
+        `${this.sessionId.slice(0, 8)} SSH_AUTH_SOCK unavailable — ProxyJump/agent auth may hang until timeout (CLI ssh inherits this from Terminal/launchd)`
+      )
+    }
+
     const jumpNote = this.cfg.proxyJump
       ? ` (via ProxyJump ${this.cfg.proxyJump})`
       : this.cfg.proxyCommand
@@ -83,12 +108,52 @@ export class SshSession {
       `Connecting to ${this.cfg.user}@${this.cfg.hostname}:${this.cfg.port}${jumpNote}…`
     )
 
-    await this.connectClient()
+    try {
+      await this.connectClient()
+    } catch (err) {
+      throw this.enrichConnectError(err)
+    }
     this.events.onProgress('connecting', 'Opening SFTP…')
     this.sftp = await this.openSftp()
     this.remoteHome = await this.resolveRemoteHome()
     this.ready = true
     this.events.onProgress('ready', `Connected · home ${this.remoteHome}`)
+  }
+
+  private enrichConnectError(err: unknown): Error {
+    const base = err instanceof Error ? err : new Error(String(err))
+    const msg = base.message || String(err)
+    const agentOk = Boolean(
+      this.agentInfo?.socketPath &&
+        !this.agentInfo.disabled &&
+        !this.agentInfo.source.includes('missing')
+    )
+    const hints: string[] = []
+
+    if (/timed out|timeout|handshake/i.test(msg)) {
+      hints.push(
+        'handshake timed out — often missing SSH_AUTH_SOCK in GUI apps, or jump/host auth stuck'
+      )
+      if (!agentOk) {
+        hints.push(
+          'no usable SSH agent socket (Electron did not inherit Terminal’s agent). Open Termzor from a terminal or ensure ssh-agent is available via launchd'
+        )
+      }
+      if (this.cfg?.proxyJump || this.cfg?.proxyCommand) {
+        hints.push(
+          'ProxyJump hop uses system OpenSSH; confirm `ssh -W` / CLI `ssh` to this Host still works'
+        )
+      }
+    }
+
+    if (/tunnel exited|ProxyCommand exited|OpenSSH tunnel/i.test(msg)) {
+      hints.push(
+        'OpenSSH jump/tunnel process exited early — check agent keys for the jump host and known_hosts'
+      )
+    }
+
+    if (hints.length === 0) return base
+    return new Error(`${msg} (${hints.join('; ')})`)
   }
 
   private connectClient(): Promise<void> {
@@ -128,35 +193,65 @@ export class SshSession {
           }
         )
 
+      const agentSock =
+        this.agentInfo && !this.agentInfo.disabled
+          ? this.agentInfo.socketPath
+          : undefined
+
       const base: ConnectConfig = {
         username: this.cfg.user,
         readyTimeout: 60_000,
         tryKeyboard: true,
-        agent: process.env.SSH_AUTH_SOCK,
-        ...this.loadPrivateKeys()
+        agent: agentSock,
+        ...this.loadPrivateKeys(Boolean(agentSock))
       }
 
-      if (this.cfg.proxyCommand) {
-        try {
-          const sock = openProxySock(this.cfg, (line) => {
-            // Proxy stderr can include sensitive material; keep UI brief.
-            const trimmed = line.trim()
-            if (!trimmed) return
-            this.events.onProgress(
-              'connecting',
-              trimmed.length > 160 ? `${trimmed.slice(0, 160)}…` : trimmed
-            )
-          })
+      const onTunnelStderr = (line: string): void => {
+        const trimmed = line.trim()
+        if (!trimmed) return
+        appLog.warn(
+          'ssh',
+          `${this.sessionId.slice(0, 8)} openssh-tunnel: ${trimmed.slice(0, 240)}`
+        )
+        this.events.onProgress(
+          'connecting',
+          trimmed.length > 160 ? `${trimmed.slice(0, 160)}…` : trimmed
+        )
+      }
+
+      try {
+        if (needsOpenSshTunnel(this.cfg)) {
+          // Prefer alias -W so OpenSSH applies ProxyJump/IdentityAgent like CLI.
+          // Fall back to expanded ProxyCommand if -W cannot be used.
+          const useAliasTunnel = Boolean(this.cfg.proxyJump) || !this.cfg.proxyCommand
+          appLog.info(
+            'ssh',
+            `${this.sessionId.slice(0, 8)} transport=${useAliasTunnel ? 'ssh -W alias' : 'proxycommand'} agentSock=${agentSock ? 'yes' : 'no'}`
+          )
+          const sock = useAliasTunnel
+            ? openSshAliasTunnel(this.cfg, {
+                agentSock,
+                onStderr: onTunnelStderr
+              })
+            : openProxySock(this.cfg, {
+                agentSock,
+                onStderr: onTunnelStderr
+              })
+          sock.on('error', (err: Error) => done(err))
           this.client.connect({ ...base, sock })
-        } catch (err) {
-          done(err instanceof Error ? err : new Error(String(err)))
+        } else {
+          appLog.info(
+            'ssh',
+            `${this.sessionId.slice(0, 8)} transport=direct agentSock=${agentSock ? 'yes' : 'no'}`
+          )
+          this.client.connect({
+            ...base,
+            host: this.cfg.hostname,
+            port: this.cfg.port
+          })
         }
-      } else {
-        this.client.connect({
-          ...base,
-          host: this.cfg.hostname,
-          port: this.cfg.port
-        })
+      } catch (err) {
+        done(err instanceof Error ? err : new Error(String(err)))
       }
     })
   }
@@ -170,12 +265,32 @@ export class SshSession {
     })
   }
 
-  private loadPrivateKeys(): Pick<ConnectConfig, 'privateKey'> {
+  /**
+   * Load IdentityFile private keys for ssh2.
+   * When an agent socket is available, skip file keys — GUI/Electron often
+   * points at encrypted or PKCS#11 stubs that diverge from CLI agent auth.
+   */
+  private loadPrivateKeys(
+    hasAgent: boolean
+  ): Pick<ConnectConfig, 'privateKey'> {
+    if (hasAgent) {
+      return {}
+    }
     for (const file of this.cfg.identityFiles) {
       if (!existsSync(file)) continue
       if (file.endsWith('.pub')) continue
       try {
-        return { privateKey: readFileSync(file) }
+        const privateKey = readFileSync(file)
+        // Skip tiny / empty / clearly non-PEM stubs.
+        if (privateKey.length < 32) continue
+        const head = privateKey.subarray(0, 40).toString('utf8')
+        if (
+          !head.includes('PRIVATE KEY') &&
+          !head.includes('OPENSSH PRIVATE')
+        ) {
+          continue
+        }
+        return { privateKey }
       } catch {
         // try next
       }
@@ -211,11 +326,7 @@ export class SshSession {
     if (data === '\r' || data === '\n' || data === '\r\n') {
       const line = this.authBuffer
       this.authBuffer = ''
-      const echo = this.pendingAuth.prompts[this.pendingAuth.index]?.echo
       this.events.onTerminalData('\r\n')
-      if (!echo) {
-        // already masked while typing
-      }
       this.respondAuth(line)
       return
     }
@@ -224,7 +335,6 @@ export class SshSession {
       this.events.onTerminalData('\b \b')
       return
     }
-    // Ignore non-printable control sequences except the above
     if (data.charCodeAt(0) < 32) return
 
     this.authBuffer += data
