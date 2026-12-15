@@ -6,11 +6,14 @@ import '@xterm/xterm/css/xterm.css'
 interface MicroTerminalProps {
   sessionId: string | null
   forceOpen?: boolean
+  /** auth = connect prompts; root = escalate shell from Root mode */
+  mode?: 'auth' | 'root'
 }
 
 export default function MicroTerminal({
   sessionId,
-  forceOpen = false
+  forceOpen = false,
+  mode = 'auth'
 }: MicroTerminalProps): JSX.Element {
   const hostRef = useRef<HTMLDivElement>(null)
   const termRef = useRef<Terminal | null>(null)
@@ -31,14 +34,20 @@ export default function MicroTerminal({
       theme: {
         background: '#0a0e13',
         foreground: '#e8eef6',
-        cursor: '#3d9a6a'
+        cursor: mode === 'root' ? '#d96868' : '#3d9a6a'
       }
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
     term.open(hostRef.current)
     fit.fit()
-    term.writeln('Auth prompts appear here. Type and press Enter.')
+    if (mode === 'root') {
+      term.writeln(
+        'Root mode shell — escalate command prompts appear here. Type password and Enter.'
+      )
+    } else {
+      term.writeln('Auth prompts appear here. Type and press Enter.')
+    }
     termRef.current = term
     fitRef.current = fit
 
@@ -61,7 +70,7 @@ export default function MicroTerminal({
       termRef.current = null
       fitRef.current = null
     }
-  }, [collapsed, sessionId])
+  }, [collapsed, sessionId, mode])
 
   useEffect(() => {
     if (!sessionId) return
@@ -73,10 +82,17 @@ export default function MicroTerminal({
     return off
   }, [sessionId])
 
+  const title =
+    mode === 'root'
+      ? 'Micro-terminal (root escalate)'
+      : 'Micro-terminal (auth / shell)'
+
   return (
-    <div className={`micro-terminal-dock${collapsed ? ' collapsed' : ''}`}>
+    <div
+      className={`micro-terminal-dock${collapsed ? ' collapsed' : ''}${mode === 'root' ? ' root' : ''}`}
+    >
       <div className="micro-terminal-header">
-        <span>Micro-terminal (auth only)</span>
+        <span>{title}</span>
         <button type="button" onClick={() => setCollapsed((c) => !c)}>
           {collapsed ? 'Expand' : 'Collapse'}
         </button>

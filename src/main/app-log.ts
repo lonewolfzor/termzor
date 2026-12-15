@@ -20,6 +20,7 @@ export type AppLogScope =
   | 'edit'
   | 'save'
   | 'ui'
+  | 'root'
 
 export interface AppLogEntry {
   ts: string

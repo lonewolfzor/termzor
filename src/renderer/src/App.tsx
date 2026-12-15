@@ -54,6 +54,8 @@ interface HostSession {
   statusMessage: string
   editorTabs: EditorTab[]
   activeEditorTabId: string | null
+  /** Per-host Root mode (elevate shell + sudo live-tail). */
+  rootMode: boolean
 }
 
 let pendingIdCounter = 0
@@ -164,7 +166,8 @@ export default function App(): JSX.Element {
       status: 'connecting',
       statusMessage: 'Connecting…',
       editorTabs: [],
-      activeEditorTabId: null
+      activeEditorTabId: null,
+      rootMode: false
     }
     setHosts((prev) => [...prev, draft])
     setActiveHostId(pendingId)
@@ -185,7 +188,8 @@ export default function App(): JSX.Element {
           status: 'ready',
           statusMessage: `${info.username}@${info.hostname}:${info.port} · ${info.remoteHome}`,
           editorTabs: [],
-          activeEditorTabId: null
+          activeEditorTabId: null,
+          rootMode: false
         }
         if (existingIdx >= 0) {
           const next = [...withoutPending]
@@ -253,7 +257,8 @@ export default function App(): JSX.Element {
             status: 'ready',
             statusMessage: `${info.username}@${info.hostname}:${info.port} · ${info.remoteHome}`,
             editorTabs: [],
-            activeEditorTabId: null
+            activeEditorTabId: null,
+            rootMode: false
           }
         })
       )
@@ -469,7 +474,11 @@ export default function App(): JSX.Element {
                   <FileTree
                     sessionId={host.info.sessionId}
                     hostKey={host.info.hostAlias || host.target}
-                    rootPath={host.info.remoteHome}
+                    homePath={host.info.remoteHome}
+                    rootMode={host.rootMode}
+                    onRootModeChange={(enabled) =>
+                      updateHost(host.id, { rootMode: enabled })
+                    }
                     onOpenEdit={openEditTab}
                     onOpenTail={openLogTab}
                   />
@@ -545,8 +554,11 @@ export default function App(): JSX.Element {
               <div className="welcome">
                 <h1>{activeHost.info.hostAlias}</h1>
                 <p>
-                  Tree root is remote <code>{activeHost.info.remoteHome}</code>.
-                  Open a file to edit, or live-tail a log.
+                  Tree starts at remote <code>{activeHost.info.remoteHome}</code>
+                  — use <strong>Up</strong>, path chips, or type an absolute path
+                  (e.g. <code>/</code>, <code>/etc</code>).{' '}
+                  <strong>Root mode</strong> opens the escalate shell in the
+                  micro-terminal.
                 </p>
               </div>
             )}
@@ -573,6 +585,7 @@ export default function App(): JSX.Element {
                       active={
                         hostActive && tab.id === host.activeEditorTabId
                       }
+                      elevated={host.rootMode}
                     />
                   ) : (
                     <FileEditor
@@ -615,7 +628,14 @@ export default function App(): JSX.Element {
             ? microSessionId
             : session?.sessionId ?? null
         }
-        forceOpen={Boolean(authSessionId)}
+        forceOpen={Boolean(authSessionId) || Boolean(activeHost?.rootMode)}
+        mode={
+          authSessionId
+            ? 'auth'
+            : activeHost?.rootMode
+              ? 'root'
+              : 'auth'
+        }
       />
     </div>
   )

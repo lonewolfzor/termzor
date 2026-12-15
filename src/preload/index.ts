@@ -56,10 +56,14 @@ const api: TermzorApi = {
     ),
   saveLocalFile: (defaultName, content) =>
     ipcRenderer.invoke('termzor:saveLocalFile', defaultName, content),
-  startTail: (sessionId, remotePath) =>
-    ipcRenderer.invoke('termzor:startTail', sessionId, remotePath),
+  startTail: (sessionId, remotePath, options) =>
+    ipcRenderer.invoke('termzor:startTail', sessionId, remotePath, options),
   stopTail: (sessionId, tailId) =>
     ipcRenderer.invoke('termzor:stopTail', sessionId, tailId),
+  startRootEscalate: (sessionId, command) =>
+    ipcRenderer.invoke('termzor:startRootEscalate', sessionId, command),
+  stopRootShell: (sessionId) =>
+    ipcRenderer.invoke('termzor:stopRootShell', sessionId),
   respondAuth: (sessionId, response) =>
     ipcRenderer.invoke('termzor:respondAuth', sessionId, response),
   writeTerminal: (sessionId, data) =>
