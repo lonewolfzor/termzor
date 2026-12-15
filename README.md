@@ -11,12 +11,21 @@ Stack: **Electron + TypeScript + React + Vite** (`electron-vite`), `ssh2` for SS
 - OpenSSH client (`ssh`) on your `PATH`
 - macOS is the primary target; Linux builds for CI/dev are supported
 
+## Quick setup
+
+```bash
+git clone https://github.com/lonewolfzor/termzor.git
+cd termzor
+./scripts/setup.sh   # npm install + prints next steps
+npm run dev
+```
+
+`scripts/setup.sh` checks Node 20+, `npm`, and `ssh`, then installs dependencies. Primary target is **macOS**; Linux works for local/demo (sample sshd needs `openssh-server` — see below).
+
 ## Run (macOS)
 
 ```bash
-git clone <repo>
-cd termzor
-npm install
+./scripts/setup.sh
 npm run dev
 ```
 
@@ -52,6 +61,7 @@ The logger records info-level session events and errors. It does **not** write p
 
 | Command | Purpose |
 | --- | --- |
+| `./scripts/setup.sh` | Install deps; print run / demo instructions |
 | `npm run dev` | electron-vite development (HMR) |
 | `npm run build` | Compile main / preload / renderer → `out/` |
 | `npm run typecheck` | `tsc` for node + web projects |
