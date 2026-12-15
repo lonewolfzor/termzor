@@ -731,7 +731,7 @@ body.sidebar-resizing * {
   color: var(--text);
   font-size: 11px;
   padding: 2px 4px;
-  max-width: 92px;
+  max-width: 118px;
 }
 
 .tree-sort select:focus {

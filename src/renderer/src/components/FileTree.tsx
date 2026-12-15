@@ -624,16 +624,31 @@ export default function FileTree({
             }
           }}
         />
-        <label className="tree-sort" title="Sort listing (directories first)">
+        <label
+          className="tree-sort"
+          title="Sort listing (directories first). Modified = newest first; Last updated = oldest first (ls -lrt)."
+        >
           <span className="tree-sort-label">Sort</span>
           <select
             value={sortMode}
             aria-label="Sort tree entries"
             onChange={(e) => onSortChange(e.target.value as TreeSortMode)}
           >
-            <option value="name">Name</option>
-            <option value="mtime">Modified</option>
-            <option value="size">Size</option>
+            <option value="name" title="Alphabetical">
+              Name
+            </option>
+            <option value="mtime" title="Newest first (like ls -lt)">
+              Modified
+            </option>
+            <option
+              value="mtimeAsc"
+              title="Oldest first (like ls -lrt / ll -tr)"
+            >
+              Last updated
+            </option>
+            <option value="size" title="Largest first">
+              Size
+            </option>
           </select>
         </label>
         {filterActive && (
