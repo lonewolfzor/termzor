@@ -1,6 +1,6 @@
 {
   "name": "termzor",
-  "version": "0.1.0",
+  "version": "1.1.0",
   "description": "Local macOS SSH GUI: remote tree file manager and log tail",
   "main": "./out/main/index.js",
   "author": "Termzor",
