@@ -16,7 +16,8 @@ import type {
   TailEnded,
   TermzorApi,
   TransferProgressEvent,
-  RemoteDirEntry
+  RemoteDirEntry,
+  UpdateCheckResult
 } from '../shared/types'
 
 function subscribe<T>(
@@ -108,6 +109,10 @@ const api: TermzorApi = {
   getAppLogPath: () => ipcRenderer.invoke('termzor:getAppLogPath'),
   exportAppLog: () => ipcRenderer.invoke('termzor:exportAppLog'),
   openAppLogFolder: () => ipcRenderer.invoke('termzor:openAppLogFolder'),
+  checkForUpdates: () =>
+    ipcRenderer.invoke('termzor:checkForUpdates') as Promise<UpdateCheckResult>,
+  openUpdate: (url) =>
+    ipcRenderer.invoke('termzor:openUpdate', url) as Promise<{ ok: boolean }>,
   onConnectProgress: (cb) => subscribe<ConnectProgressEvent>('termzor:connectProgress', cb),
   onAuthPrompt: (cb) => subscribe<AuthPromptEvent>('termzor:authPrompt', cb),
   onTerminalData: (cb) =>

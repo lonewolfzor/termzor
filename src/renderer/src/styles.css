@@ -245,10 +245,25 @@ button.secondary:hover:not(:disabled) {
   padding: 4px 8px;
 }
 
+.settings-trigger {
+  position: relative;
+}
+
 .settings-trigger.open,
-.diag-trigger.open {
+.diag-trigger.open,
+.settings-trigger.has-update {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.settings-update-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
 }
 
 .settings-panel {
@@ -305,6 +320,54 @@ button.secondary:hover:not(:disabled) {
   font-size: 10px;
   line-height: 1.4;
   color: var(--text-dim);
+}
+
+.settings-section {
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
+}
+
+.settings-update {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 2px 8px 6px;
+}
+
+.settings-update-meta,
+.settings-update-status {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.settings-update-status.dim {
+  color: var(--text-dim);
+}
+
+.settings-update-hint {
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-dim);
+}
+
+.settings-update-btn {
+  align-self: flex-start;
+  font-size: 12px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--accent);
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.settings-update-btn:hover:not(:disabled) {
+  background: rgba(88, 166, 255, 0.12);
+}
+
+.settings-update-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 .diag-panel {

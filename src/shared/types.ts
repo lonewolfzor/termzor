@@ -108,6 +108,25 @@ export interface RenameRemoteResult {
   toPath: string
 }
 
+export type UpdateCheckResult =
+  | {
+      status: 'current'
+      currentVersion: string
+      latestVersion: string
+    }
+  | {
+      status: 'available'
+      currentVersion: string
+      latestVersion: string
+      dmgUrl: string
+      releaseUrl: string
+    }
+  | {
+      status: 'unavailable'
+      currentVersion: string
+      reason: string
+    }
+
 export interface TermzorApi {
   parseTarget: (raw: string) => Promise<{ hostAlias: string }>
   connect: (rawTarget: string) => Promise<SessionInfo>
@@ -176,6 +195,8 @@ export interface TermzorApi {
   getAppLogPath: () => Promise<{ path: string; dir: string }>
   exportAppLog: () => Promise<{ canceled: boolean; filePath?: string }>
   openAppLogFolder: () => Promise<{ ok: boolean; path: string }>
+  checkForUpdates: () => Promise<UpdateCheckResult>
+  openUpdate: (url: string) => Promise<{ ok: boolean }>
   onConnectProgress: (cb: (event: ConnectProgressEvent) => void) => () => void
   onAuthPrompt: (cb: (event: AuthPromptEvent) => void) => () => void
   onTerminalData: (

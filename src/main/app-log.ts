@@ -21,6 +21,7 @@ export type AppLogScope =
   | 'save'
   | 'ui'
   | 'root'
+  | 'update'
 
 export interface AppLogEntry {
   ts: string
