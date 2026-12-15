@@ -106,7 +106,7 @@ export default function HighlightRulesMenu({
               <thead>
                 <tr>
                   <th title="Include in matching">On</th>
-                  <th>Keyword</th>
+                  <th title="Plain word, or glob with *">Keyword</th>
                   <th title="Match exact case">Aa</th>
                   <th>Color</th>
                   <th aria-label="Remove" />
@@ -132,7 +132,8 @@ export default function HighlightRulesMenu({
                         onChange={(e) =>
                           updateRule(rule.id, { keyword: e.target.value })
                         }
-                        placeholder="word"
+                        placeholder="word or ERR*"
+                        title="Use * as a wildcard (glob). Plain words keep word-boundary matching."
                         spellCheck={false}
                       />
                     </td>

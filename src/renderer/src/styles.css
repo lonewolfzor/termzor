@@ -233,19 +233,78 @@ button.secondary:hover:not(:disabled) {
   color: var(--accent);
 }
 
+.settings-menu,
 .diag-menu {
   position: relative;
   flex: none;
 }
 
+.settings-trigger,
 .diag-trigger {
   font-size: 11px;
   padding: 4px 8px;
 }
 
+.settings-trigger.open,
 .diag-trigger.open {
   border-color: var(--accent);
   color: var(--accent);
+}
+
+.settings-panel {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 60;
+  width: min(300px, 80vw);
+  background: #141b24;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-dim);
+  padding: 2px 6px;
+}
+
+.settings-toggle {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.settings-toggle:hover {
+  background: var(--tree-hover);
+}
+
+.settings-toggle input {
+  margin-top: 2px;
+  flex: none;
+}
+
+.settings-toggle-label {
+  display: block;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.settings-toggle-hint {
+  display: block;
+  margin-top: 3px;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--text-dim);
 }
 
 .diag-panel {
@@ -624,6 +683,35 @@ button.secondary:hover:not(:disabled) {
   color: var(--accent);
 }
 
+.tree-sort {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: var(--text-dim);
+  font-size: 10px;
+}
+
+.tree-sort-label {
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tree-sort select {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  font-size: 11px;
+  padding: 2px 4px;
+  max-width: 92px;
+}
+
+.tree-sort select:focus {
+  outline: none;
+  border-color: var(--border-strong);
+}
+
 .tree {
   flex: 1;
   overflow: auto;
@@ -642,14 +730,6 @@ button.secondary:hover:not(:disabled) {
   padding: 16px 12px;
   color: var(--text-dim);
   line-height: 1.45;
-}
-
-.tree-hint {
-  padding: 8px 10px;
-  border-top: 1px solid var(--border);
-  color: var(--text-dim);
-  font-size: 11px;
-  line-height: 1.4;
 }
 
 .bookmarks {

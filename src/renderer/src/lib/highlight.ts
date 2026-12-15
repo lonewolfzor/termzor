@@ -1,3 +1,5 @@
+import { escapeRegExp, globToRegExpSource, hasGlobWildcard } from './glob'
+
 export interface HighlightRule {
   id: string
   keyword: string
@@ -187,10 +189,15 @@ export function highlightLine(
   const hits: MatchHit[] = []
   for (const rule of active) {
     const keyword = rule.keyword
-    const flags = rule.caseSensitive ? 'g' : 'gi'
+    const flags = (rule.caseSensitive ? 'g' : 'gi') as string
     let re: RegExp
     try {
-      re = new RegExp(`\\b${escapeRegExp(keyword)}\\b`, flags)
+      // Plain keywords keep word-boundary matching; `*` uses glob-style wildcards.
+      if (hasGlobWildcard(keyword)) {
+        re = new RegExp(globToRegExpSource(keyword), flags)
+      } else {
+        re = new RegExp(`\\b${escapeRegExp(keyword)}\\b`, flags)
+      }
     } catch {
       continue
     }
@@ -239,10 +246,6 @@ export function highlightLine(
     segments.push({ text: line.slice(last) })
   }
   return segments.length > 0 ? segments : [{ text: line }]
-}
-
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 }
 
 /** Inline style for a highlighted token. */

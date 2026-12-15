@@ -13,12 +13,19 @@ import {
   normalizeAbsPath,
   parentPath
 } from '../lib/paths'
+import { matchesGlob } from '../lib/glob'
 import {
   DEFAULT_ROOT_ESCALATE_COMMAND,
   loadRootEscalateCommand,
   resetRootEscalateCommand,
   saveRootEscalateCommand
 } from '../lib/root-settings'
+import {
+  loadTreeSortMode,
+  saveTreeSortMode,
+  sortRemoteEntries,
+  type TreeSortMode
+} from '../lib/tree-sort'
 import PathBookmarks from './PathBookmarks'
 
 interface TreeNodeProps {
@@ -28,6 +35,7 @@ interface TreeNodeProps {
   selectedPath: string | null
   revealPath: string | null
   nameFilter: string
+  sortMode: TreeSortMode
   refreshToken: number
   onSelect: (entry: RemoteDirEntry) => void
   onOpenEdit: (entry: RemoteDirEntry) => void
@@ -52,7 +60,8 @@ const QUICK_ROOTS = [
 
 function nameMatches(filter: string, name: string): boolean {
   if (!filter.trim()) return true
-  return name.toLowerCase().includes(filter.trim().toLowerCase())
+  // Glob-style: `*` is a wildcard (e.g. `*.log`).
+  return matchesGlob(name, filter.trim(), false)
 }
 
 function filterEntries(
@@ -76,6 +85,7 @@ function TreeNode({
   selectedPath,
   revealPath,
   nameFilter,
+  sortMode,
   refreshToken,
   onSelect,
   onOpenEdit,
@@ -143,10 +153,10 @@ function TreeNode({
     rowRef.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
   }, [selectedPath, entry.path])
 
-  const visibleChildren = useMemo(
-    () => (children ? filterEntries(children, nameFilter) : null),
-    [children, nameFilter]
-  )
+  const visibleChildren = useMemo(() => {
+    if (!children) return null
+    return sortRemoteEntries(filterEntries(children, nameFilter), sortMode)
+  }, [children, nameFilter, sortMode])
 
   const filterActive = nameFilter.trim().length > 0
   // Folders stay visible while filtering so you can open a busy directory and
@@ -243,6 +253,7 @@ function TreeNode({
               selectedPath={selectedPath}
               revealPath={revealPath}
               nameFilter={nameFilter}
+              sortMode={sortMode}
               refreshToken={refreshToken}
               onSelect={onSelect}
               onOpenEdit={onOpenEdit}
@@ -262,6 +273,8 @@ interface FileTreeProps {
   hostKey: string
   /** Remote $HOME — default tree root after connect. */
   homePath: string
+  /** When false (default via Settings), hide Root mode chrome entirely. */
+  showRootModeUi: boolean
   rootMode: boolean
   onRootModeChange: (enabled: boolean) => void
   onOpenEdit: (entry: RemoteDirEntry) => void
@@ -272,6 +285,7 @@ export default function FileTree({
   sessionId,
   hostKey,
   homePath,
+  showRootModeUi,
   rootMode,
   onRootModeChange,
   onOpenEdit,
@@ -287,6 +301,7 @@ export default function FileTree({
   const [refreshToken, setRefreshToken] = useState(0)
   const [refreshing, setRefreshing] = useState(false)
   const [nameFilter, setNameFilter] = useState('')
+  const [sortMode, setSortMode] = useState<TreeSortMode>(() => loadTreeSortMode())
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null)
   const [escalateCommand, setEscalateCommand] = useState(() =>
     loadRootEscalateCommand()
@@ -307,6 +322,14 @@ export default function FileTree({
     setSelectedPath(null)
     setRootError(null)
   }, [sessionId, homePath])
+
+  // Hide escalate panel when Root mode chrome is turned off in Settings.
+  useEffect(() => {
+    if (!showRootModeUi) {
+      setSettingsOpen(false)
+      setRootError(null)
+    }
+  }, [showRootModeUi])
 
   const loadRoot = useCallback(
     async (opts?: { soft?: boolean; path?: string }): Promise<void> => {
@@ -437,21 +460,29 @@ export default function FileTree({
 
   const filterActive = nameFilter.trim().length > 0
   const shownRoot = useMemo(() => {
-    if (!filterActive) return entries
-    // Keep directories so busy directories stay openable; filter files by name.
-    return entries.filter(
-      (entry) =>
-        entry.isDirectory ||
-        entry.isSymlink ||
-        nameMatches(nameFilter, entry.name)
-    )
-  }, [entries, filterActive, nameFilter])
+    const filtered = !filterActive
+      ? entries
+      : entries.filter(
+          (entry) =>
+            entry.isDirectory ||
+            entry.isSymlink ||
+            nameMatches(nameFilter, entry.name)
+        )
+    return sortRemoteEntries(filtered, sortMode)
+  }, [entries, filterActive, nameFilter, sortMode])
+
+  const onSortChange = (mode: TreeSortMode): void => {
+    setSortMode(mode)
+    saveTreeSortMode(mode)
+  }
 
   const atFilesystemRoot = treeRoot === '/'
   const atHome = normalizeAbsPath(treeRoot) === normalizeAbsPath(homePath)
 
   return (
-    <div className={`sidebar${rootMode ? ' root-mode' : ''}`}>
+    <div
+      className={`sidebar${showRootModeUi && rootMode ? ' root-mode' : ''}`}
+    >
       <div className="sidebar-header">
         <span title={treeRoot}>Remote</span>
         <div className="sidebar-header-actions">
@@ -466,66 +497,70 @@ export default function FileTree({
         </div>
       </div>
 
-      <div className="root-mode-bar">
-        <button
-          type="button"
-          className={`root-mode-btn${rootMode ? ' active' : ''}`}
-          disabled={rootBusy}
-          title={
-            rootMode
-              ? 'Exit root mode (closes escalate shell)'
-              : `Enter root mode — runs “${escalateCommand.trim() || DEFAULT_ROOT_ESCALATE_COMMAND}” in the micro-terminal`
-          }
-          onClick={() => void toggleRootMode()}
-        >
-          {rootBusy ? 'Root…' : rootMode ? 'ROOT ON' : 'ROOT MODE'}
-        </button>
-        <button
-          type="button"
-          className="root-settings-toggle secondary"
-          title="Root escalate command"
-          aria-expanded={settingsOpen}
-          onClick={() => setSettingsOpen((o) => !o)}
-        >
-          ⚙
-        </button>
-      </div>
-      {settingsOpen && (
-        <div className="root-settings">
-          <label htmlFor="escalate-cmd">Escalate command</label>
-          <div className="root-settings-row">
-            <input
-              id="escalate-cmd"
-              value={escalateCommand}
-              spellCheck={false}
-              placeholder={DEFAULT_ROOT_ESCALATE_COMMAND}
-              onChange={(e) => saveEscalate(e.target.value)}
-            />
+      {showRootModeUi && (
+        <>
+          <div className="root-mode-bar">
             <button
               type="button"
-              className="secondary"
-              title={`Reset to default (${DEFAULT_ROOT_ESCALATE_COMMAND})`}
-              onClick={resetEscalate}
+              className={`root-mode-btn${rootMode ? ' active' : ''}`}
+              disabled={rootBusy}
+              title={
+                rootMode
+                  ? 'Exit root mode (closes escalate shell)'
+                  : `Enter root mode — runs “${escalateCommand.trim() || DEFAULT_ROOT_ESCALATE_COMMAND}” in the micro-terminal`
+              }
+              onClick={() => void toggleRootMode()}
             >
-              Reset
+              {rootBusy ? 'Root…' : rootMode ? 'ROOT ON' : 'ROOT MODE'}
+            </button>
+            <button
+              type="button"
+              className="root-settings-toggle secondary"
+              title="Root escalate command"
+              aria-expanded={settingsOpen}
+              onClick={() => setSettingsOpen((o) => !o)}
+            >
+              ⚙
             </button>
           </div>
-          <p className="root-settings-hint">
-            Default <code>{DEFAULT_ROOT_ESCALATE_COMMAND}</code> (editable).
-            Enabling Root mode opens a shell PTY and runs this command — answer
-            any prompts in the micro-terminal. Tree/SFTP still uses your login
-            user; live-tail uses plain <code>sudo -- tail</code> while Root is
-            on (passwordless / cached tickets like CLI). If an older install
-            still has <code>sudo -i</code> saved, use <strong>Reset</strong> or
-            edit the field.
-          </p>
-        </div>
-      )}
-      {rootError && <div className="root-mode-error">{rootError}</div>}
-      {rootMode && (
-        <div className="root-mode-banner">
-          Root mode — micro-terminal escalate · elevated live-tail
-        </div>
+          {settingsOpen && (
+            <div className="root-settings">
+              <label htmlFor="escalate-cmd">Escalate command</label>
+              <div className="root-settings-row">
+                <input
+                  id="escalate-cmd"
+                  value={escalateCommand}
+                  spellCheck={false}
+                  placeholder={DEFAULT_ROOT_ESCALATE_COMMAND}
+                  onChange={(e) => saveEscalate(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="secondary"
+                  title={`Reset to default (${DEFAULT_ROOT_ESCALATE_COMMAND})`}
+                  onClick={resetEscalate}
+                >
+                  Reset
+                </button>
+              </div>
+              <p className="root-settings-hint">
+                Default <code>{DEFAULT_ROOT_ESCALATE_COMMAND}</code> (editable).
+                Enabling Root mode opens a shell PTY and runs this command —
+                answer any prompts in the micro-terminal. Tree/SFTP still uses
+                your login user; live-tail uses plain <code>sudo -- tail</code>{' '}
+                while Root is on (passwordless / cached tickets like CLI). If an
+                older install still has <code>sudo -i</code> saved, use{' '}
+                <strong>Reset</strong> or edit the field.
+              </p>
+            </div>
+          )}
+          {rootError && <div className="root-mode-error">{rootError}</div>}
+          {rootMode && (
+            <div className="root-mode-banner">
+              Root mode — micro-terminal escalate · elevated live-tail
+            </div>
+          )}
+        </>
       )}
 
       <form className="tree-root-bar" onSubmit={onPathSubmit}>
@@ -577,9 +612,10 @@ export default function FileTree({
           ref={filterInputRef}
           type="search"
           value={nameFilter}
-          placeholder="Filter names…"
+          placeholder="Filter names… (*=wildcard)"
           spellCheck={false}
-          aria-label="Filter remote file names"
+          aria-label="Filter remote file names (glob * wildcard)"
+          title="Glob-style filter: * matches any characters (e.g. *.log)"
           onChange={(e) => setNameFilter(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape' && nameFilter) {
@@ -588,6 +624,18 @@ export default function FileTree({
             }
           }}
         />
+        <label className="tree-sort" title="Sort listing (directories first)">
+          <span className="tree-sort-label">Sort</span>
+          <select
+            value={sortMode}
+            aria-label="Sort tree entries"
+            onChange={(e) => onSortChange(e.target.value as TreeSortMode)}
+          >
+            <option value="name">Name</option>
+            <option value="mtime">Modified</option>
+            <option value="size">Size</option>
+          </select>
+        </label>
         {filterActive && (
           <button
             type="button"
@@ -609,9 +657,11 @@ export default function FileTree({
             {error}
             {/permission|denied|EACCES/i.test(error) && (
               <div className="tree-empty-hint">
-                Path may need privileges. Enable <strong>Root mode</strong> for
-                an escalate shell (SFTP still uses your login user — try a
-                readable path, or open via sudo in the micro-terminal).
+                Path may need privileges
+                {showRootModeUi
+                  ? ' — enable Root mode for an escalate shell'
+                  : ' — turn on Show Root mode in Settings for an escalate shell'}
+                . SFTP still uses your login user.
               </div>
             )}
           </div>
@@ -639,6 +689,7 @@ export default function FileTree({
             selectedPath={selectedPath}
             revealPath={revealPath}
             nameFilter={nameFilter}
+            sortMode={sortMode}
             refreshToken={refreshToken}
             onSelect={(e) => {
               setSelectedPath(e.path)
@@ -650,10 +701,6 @@ export default function FileTree({
             setContextMenu={setContextMenu}
           />
         ))}
-      </div>
-      <div className="tree-hint">
-        Up / chips / path change the tree root (not stuck at $HOME). Double-click
-        files · Refresh keeps folders open.
       </div>
       <PathBookmarks
         hostKey={hostKey}

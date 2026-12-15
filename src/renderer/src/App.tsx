@@ -4,12 +4,14 @@ import type {
   RemoteDirEntry,
   SessionInfo
 } from '../../shared/types'
+import { loadRootModeUiEnabled } from './lib/root-settings'
 import DiagnosticsMenu from './components/DiagnosticsMenu'
 import FileEditor from './components/FileEditor'
 import FileTree from './components/FileTree'
 import HostTabStrip from './components/HostTabStrip'
 import LogView from './components/LogView'
 import MicroTerminal from './components/MicroTerminal'
+import SettingsMenu from './components/SettingsMenu'
 import TabStrip, { type EditorTab } from './components/TabStrip'
 
 function basename(path: string): string {
@@ -70,6 +72,9 @@ export default function App(): JSX.Element {
   const [activeHostId, setActiveHostId] = useState<string | null>(null)
   const [connecting, setConnecting] = useState(false)
   const [authSessionId, setAuthSessionId] = useState<string | null>(null)
+  const [rootModeUiEnabled, setRootModeUiEnabled] = useState(() =>
+    loadRootModeUiEnabled()
+  )
 
   const activeHost = useMemo(
     () => hosts.find((h) => h.id === activeHostId) ?? null,
@@ -444,6 +449,25 @@ export default function App(): JSX.Element {
         >
           {statusMessage}
         </div>
+        <SettingsMenu
+          rootModeUiEnabled={rootModeUiEnabled}
+          onRootModeUiEnabledChange={(enabled) => {
+            setRootModeUiEnabled(enabled)
+            if (!enabled) {
+              // Tear down any active escalate shells when chrome is hidden.
+              setHosts((prev) => {
+                for (const h of prev) {
+                  if (h.rootMode && h.info?.sessionId) {
+                    void window.termzor.stopRootShell(h.info.sessionId)
+                  }
+                }
+                return prev.map((h) =>
+                  h.rootMode ? { ...h, rootMode: false } : h
+                )
+              })
+            }
+          }}
+        />
         <DiagnosticsMenu />
       </header>
 
@@ -475,6 +499,7 @@ export default function App(): JSX.Element {
                     sessionId={host.info.sessionId}
                     hostKey={host.info.hostAlias || host.target}
                     homePath={host.info.remoteHome}
+                    showRootModeUi={rootModeUiEnabled}
                     rootMode={host.rootMode}
                     onRootModeChange={(enabled) =>
                       updateHost(host.id, { rootMode: enabled })
@@ -556,9 +581,10 @@ export default function App(): JSX.Element {
                 <p>
                   Tree starts at remote <code>{activeHost.info.remoteHome}</code>
                   — use <strong>Up</strong>, path chips, or type an absolute path
-                  (e.g. <code>/</code>, <code>/etc</code>).{' '}
-                  <strong>Root mode</strong> opens the escalate shell in the
-                  micro-terminal.
+                  (e.g. <code>/</code>, <code>/etc</code>).
+                  {rootModeUiEnabled
+                    ? ' Root mode opens the escalate shell in the micro-terminal.'
+                    : null}
                 </p>
               </div>
             )}
@@ -585,7 +611,7 @@ export default function App(): JSX.Element {
                       active={
                         hostActive && tab.id === host.activeEditorTabId
                       }
-                      elevated={host.rootMode}
+                      elevated={rootModeUiEnabled && host.rootMode}
                     />
                   ) : (
                     <FileEditor
@@ -628,11 +654,14 @@ export default function App(): JSX.Element {
             ? microSessionId
             : session?.sessionId ?? null
         }
-        forceOpen={Boolean(authSessionId) || Boolean(activeHost?.rootMode)}
+        forceOpen={
+          Boolean(authSessionId) ||
+          Boolean(rootModeUiEnabled && activeHost?.rootMode)
+        }
         mode={
           authSessionId
             ? 'auth'
-            : activeHost?.rootMode
+            : rootModeUiEnabled && activeHost?.rootMode
               ? 'root'
               : 'auth'
         }

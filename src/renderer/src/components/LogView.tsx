@@ -490,8 +490,17 @@ export default function LogView({
             ref={filterInputRef}
             type="search"
             value={filter.query}
-            placeholder="Show matching lines…"
+            placeholder={
+              filter.regex
+                ? 'Regular expression…'
+                : 'Show matching lines… (*=wildcard)'
+            }
             spellCheck={false}
+            title={
+              filter.regex
+                ? 'JavaScript regular expression'
+                : 'Plain text or glob: * matches any characters'
+            }
             aria-invalid={compiledFilter.error ? true : undefined}
             onChange={(e) =>
               setFilter((prev) => ({ ...prev, query: e.target.value }))
