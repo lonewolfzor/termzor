@@ -19,6 +19,7 @@ import {
 import { parseConnectTarget } from './ssh/config'
 import { TransferAbortedError } from './ssh/sftp'
 import { SshSession } from './ssh/session'
+import { checkForUpdates, openUpdateUrl } from './updates'
 
 const sessions = new Map<string, SshSession>()
 
@@ -487,6 +488,14 @@ export function registerIpc(): void {
 
   ipcMain.handle('termzor:openAppLogFolder', async () => {
     return openAppLogFolder()
+  })
+
+  ipcMain.handle('termzor:checkForUpdates', async () => {
+    return checkForUpdates()
+  })
+
+  ipcMain.handle('termzor:openUpdate', async (_e, url: string) => {
+    return openUpdateUrl(typeof url === 'string' ? url : '')
   })
 }
 
