@@ -33,6 +33,7 @@ npm run dev
 6. **Filter** bar under the live-tail toolbar: type to show only matching lines (optional **Regex** / **Aa**). **Clear** or Esc resets. Copy/save operate on selection first; otherwise save exports the filtered view.
 7. **Save to disk** on a live-tail tab writes selected lines (else text selection, else filtered/buffer) via a native save dialog.
 8. **Shortcuts** under the left tree: bookmark common remote paths (per Host, `localStorage`). Click a shortcut to expand/jump the tree to that path.
+9. **Tree filter + Refresh** — type in “Filter names…” to narrow large listings (folders stay openable; Clear / Esc resets). **Refresh** reloads the remote listing and open folders without collapsing them.
 
 Auth/passphrase prompts appear in the **micro-terminal** dock at the bottom.
 

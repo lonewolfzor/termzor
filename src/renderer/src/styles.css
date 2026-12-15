@@ -196,12 +196,60 @@ button.secondary:hover:not(:disabled) {
   color: var(--text);
 }
 
+.tree-filter {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.tree-filter input[type='search'] {
+  flex: 1;
+  min-width: 0;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  color: var(--text);
+  padding: 4px 8px;
+  font-family: var(--mono);
+  font-size: 11px;
+}
+
+.tree-filter input[type='search']:focus {
+  outline: none;
+  border-color: var(--border-strong);
+}
+
+.tree-filter .secondary {
+  font-size: 11px;
+  padding: 3px 8px;
+}
+
+.tree-filter-count {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.tree-filter-count.active {
+  color: var(--accent);
+}
+
 .tree {
   flex: 1;
   overflow: auto;
   padding: 6px 0;
   font-family: var(--mono);
   font-size: 12px;
+}
+
+.tree-empty .secondary {
+  margin-left: 4px;
+  font-size: 11px;
+  padding: 2px 8px;
 }
 
 .tree-empty {
