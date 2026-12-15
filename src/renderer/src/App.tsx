@@ -5,6 +5,7 @@ import type {
   SessionInfo
 } from '../../shared/types'
 import { loadRootModeUiEnabled } from './lib/root-settings'
+import { loadSidebarWidth } from './lib/sidebar-width'
 import DiagnosticsMenu from './components/DiagnosticsMenu'
 import FileEditor from './components/FileEditor'
 import FileTree from './components/FileTree'
@@ -12,6 +13,7 @@ import HostTabStrip from './components/HostTabStrip'
 import LogView from './components/LogView'
 import MicroTerminal from './components/MicroTerminal'
 import SettingsMenu from './components/SettingsMenu'
+import SidebarResizeHandle from './components/SidebarResizeHandle'
 import TabStrip, { type EditorTab } from './components/TabStrip'
 
 function basename(path: string): string {
@@ -75,6 +77,7 @@ export default function App(): JSX.Element {
   const [rootModeUiEnabled, setRootModeUiEnabled] = useState(() =>
     loadRootModeUiEnabled()
   )
+  const [sidebarWidth, setSidebarWidth] = useState(() => loadSidebarWidth())
 
   const activeHost = useMemo(
     () => hosts.find((h) => h.id === activeHostId) ?? null,
@@ -484,7 +487,10 @@ export default function App(): JSX.Element {
         onClose={(id) => void closeHost(id)}
       />
 
-      <div className="workspace">
+      <div
+        className="workspace"
+        style={{ gridTemplateColumns: `${sidebarWidth}px 1fr` }}
+      >
         <div className="sidebar-stack">
           {hosts.map((host) => {
             const visible = host.id === activeHostId
@@ -538,6 +544,10 @@ export default function App(): JSX.Element {
               </div>
             </aside>
           )}
+          <SidebarResizeHandle
+            width={sidebarWidth}
+            onWidthChange={setSidebarWidth}
+          />
         </div>
 
         <section className="main-pane">
