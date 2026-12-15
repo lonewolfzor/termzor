@@ -22,6 +22,7 @@ import {
   openSshAliasTunnel
 } from './proxy-sock'
 import type { OpenRemoteFileResult } from '../../shared/types'
+import { isCompressedPath } from '../../shared/compress'
 import {
   downloadPath,
   listDir,
@@ -34,6 +35,11 @@ import {
   type TransferProgressFn,
   writeRemoteTextFile
 } from './sftp'
+import {
+  cleanupSessionViewTemps,
+  openCompressedRemoteTextFile,
+  startCompressedViewTail
+} from './decompress-view'
 import { startRemoteTail, type TailHandle } from './tail'
 import { appLog } from '../app-log'
 
@@ -503,6 +509,13 @@ export class SshSession {
 
   async openRemoteFile(remotePath: string): Promise<OpenRemoteFileResult> {
     this.assertReady()
+    if (isCompressedPath(remotePath)) {
+      return openCompressedRemoteTextFile(
+        this.sftp!,
+        this.sessionId,
+        remotePath
+      )
+    }
     return openRemoteTextFile(this.sftp!, remotePath)
   }
 
@@ -602,18 +615,23 @@ export class SshSession {
     options?: { elevated?: boolean }
   ): string {
     this.assertReady()
-    const handle = startRemoteTail(
-      this.client,
-      remotePath,
-      {
-        onData: (data) => onChunk(handle.tailId, data),
-        onEnded: (info) => {
-          this.tails.delete(handle.tailId)
-          onEnded(handle.tailId, info)
-        }
-      },
-      { elevated: options?.elevated === true }
-    )
+    const handlers = {
+      onData: (data: string) => onChunk(handle.tailId, data),
+      onEnded: (info: {
+        code: number | null
+        signal: string | null
+        error?: string
+      }) => {
+        this.tails.delete(handle.tailId)
+        onEnded(handle.tailId, info)
+      }
+    }
+    // Compressed rotated logs: decompress to a session temp, dump once (no -F).
+    const handle: TailHandle = isCompressedPath(remotePath)
+      ? startCompressedViewTail(this.sftp!, this.sessionId, remotePath, handlers)
+      : startRemoteTail(this.client, remotePath, handlers, {
+          elevated: options?.elevated === true
+        })
     this.tails.set(handle.tailId, handle)
     return handle.tailId
   }
@@ -638,6 +656,7 @@ export class SshSession {
     this.sftp = null
     this.client.end()
     this.ready = false
+    await cleanupSessionViewTemps(this.sessionId)
     this.events.onProgress('disconnected', 'Disconnected')
   }
 

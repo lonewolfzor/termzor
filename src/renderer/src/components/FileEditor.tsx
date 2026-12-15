@@ -31,8 +31,10 @@ export default function FileEditor({
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const [ready, setReady] = useState(false)
+  const [readOnly, setReadOnly] = useState(false)
+  const [languagePath, setLanguagePath] = useState(path)
   const dirty = content !== baseline
-  const language = detectEditorLanguage(path)
+  const language = detectEditorLanguage(languagePath)
 
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -45,6 +47,8 @@ export default function FileEditor({
     setContent('')
     setBaseline('')
     setReady(false)
+    setReadOnly(false)
+    setLanguagePath(path)
     void window.termzor
       .openRemoteFile(sessionId, path)
       .then((file) => {
@@ -52,7 +56,14 @@ export default function FileEditor({
         setContent(file.content)
         setBaseline(file.content)
         setSize(file.size)
-        setStatus(`Loaded · ${formatBytes(file.size)}`)
+        setLanguagePath(file.languagePath || file.path)
+        const decompressed = Boolean(file.decompressed)
+        setReadOnly(decompressed)
+        setStatus(
+          decompressed
+            ? `Decompressed (${file.compression ?? 'compressed'}) · ${formatBytes(file.size)} · read-only`
+            : `Loaded · ${formatBytes(file.size)}`
+        )
         setReady(true)
       })
       .catch((err: unknown) => {
@@ -67,7 +78,7 @@ export default function FileEditor({
   }, [sessionId, path])
 
   const save = async (): Promise<void> => {
-    if (!dirty || saving || error) return
+    if (readOnly || !dirty || saving || error) return
     setSaving(true)
     setStatus('Saving…')
     try {
@@ -121,7 +132,8 @@ export default function FileEditor({
           )}
           <button
             type="button"
-            disabled={!dirty || saving || Boolean(error)}
+            disabled={readOnly || !dirty || saving || Boolean(error)}
+            title={readOnly ? 'Compressed views are read-only' : undefined}
             onClick={() => void save()}
           >
             {saving ? 'Saving…' : 'Save'}
@@ -138,7 +150,12 @@ export default function FileEditor({
           )}
         </div>
       ) : ready ? (
-        <CodeMirrorHost path={path} value={content} onChange={setContent} />
+        <CodeMirrorHost
+          path={languagePath}
+          value={content}
+          onChange={setContent}
+          readOnly={readOnly}
+        />
       ) : (
         <div className="editor-loading">Loading…</div>
       )}

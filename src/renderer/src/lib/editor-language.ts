@@ -4,7 +4,10 @@ import { json } from '@codemirror/lang-json'
 import { StreamLanguage } from '@codemirror/language'
 import { shell } from '@codemirror/legacy-modes/mode/shell'
 import { properties } from '@codemirror/legacy-modes/mode/properties'
+import { c } from '@codemirror/legacy-modes/mode/clike'
+import { spreadsheet } from '@codemirror/legacy-modes/mode/spreadsheet'
 import type { Extension } from '@codemirror/state'
+import { stripCompressionExtension } from '../../../shared/compress'
 
 export type EditorLanguageId =
   | 'javascript'
@@ -13,6 +16,8 @@ export type EditorLanguageId =
   | 'shell'
   | 'json'
   | 'ini'
+  | 'c'
+  | 'csv'
   | 'plain'
 
 export interface EditorLanguageInfo {
@@ -26,7 +31,8 @@ function basename(path: string): string {
 }
 
 export function detectEditorLanguage(path: string): EditorLanguageInfo {
-  const name = basename(path)
+  // `app.py.gz` → detect from the inner name after stripping compression.
+  const name = basename(stripCompressionExtension(path))
   const lower = name.toLowerCase()
   const ext = lower.includes('.') ? lower.slice(lower.lastIndexOf('.') + 1) : ''
 
@@ -94,6 +100,22 @@ export function detectEditorLanguage(path: string): EditorLanguageInfo {
       id: 'ini',
       label: 'Config',
       extension: StreamLanguage.define(properties)
+    }
+  }
+
+  if (ext === 'c' || ext === 'h') {
+    return {
+      id: 'c',
+      label: 'C',
+      extension: StreamLanguage.define(c)
+    }
+  }
+
+  if (ext === 'csv' || ext === 'tsv') {
+    return {
+      id: 'csv',
+      label: 'CSV',
+      extension: StreamLanguage.define(spreadsheet)
     }
   }
 
