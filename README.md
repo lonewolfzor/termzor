@@ -89,7 +89,7 @@ Artifacts land in `release/`:
 - `Termzor-0.1.0-arm64.dmg` / `Termzor-0.1.0.dmg` — drag **Termzor** into **Applications**
 - `mac/` or `mac-arm64/` — unpackaged `Termzor.app` (same build; also from `npm run pack:mac:dir`)
 
-Open the `.dmg`, install to Applications, then launch Termzor. Closing the window **quits the app fully** (no Dock/tray keep-alive).
+Open the `.dmg`, install to Applications, then launch Termzor. Closing the window **quits the app fully** (no Dock/tray keep-alive). The Dock / `.app` icon is the G7 mark in `build/icon.png` (1024×1024; electron-builder converts to `.icns` on macOS).
 
 Unsigned local builds: macOS Gatekeeper may block the first open — right-click the app → **Open**, or clear quarantine with `xattr -cr /Applications/Termzor.app` after you trust the build. Code signing / notarization is not configured in this repo yet.
 
