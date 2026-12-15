@@ -16,6 +16,7 @@ import {
 import {
   DEFAULT_ROOT_ESCALATE_COMMAND,
   loadRootEscalateCommand,
+  resetRootEscalateCommand,
   saveRootEscalateCommand
 } from '../lib/root-settings'
 import PathBookmarks from './PathBookmarks'
@@ -430,6 +431,10 @@ export default function FileTree({
     saveRootEscalateCommand(value)
   }
 
+  const resetEscalate = (): void => {
+    setEscalateCommand(resetRootEscalateCommand())
+  }
+
   const filterActive = nameFilter.trim().length > 0
   const shownRoot = useMemo(() => {
     if (!filterActive) return entries
@@ -488,18 +493,31 @@ export default function FileTree({
       {settingsOpen && (
         <div className="root-settings">
           <label htmlFor="escalate-cmd">Escalate command</label>
-          <input
-            id="escalate-cmd"
-            value={escalateCommand}
-            spellCheck={false}
-            placeholder={DEFAULT_ROOT_ESCALATE_COMMAND}
-            onChange={(e) => saveEscalate(e.target.value)}
-          />
+          <div className="root-settings-row">
+            <input
+              id="escalate-cmd"
+              value={escalateCommand}
+              spellCheck={false}
+              placeholder={DEFAULT_ROOT_ESCALATE_COMMAND}
+              onChange={(e) => saveEscalate(e.target.value)}
+            />
+            <button
+              type="button"
+              className="secondary"
+              title={`Reset to default (${DEFAULT_ROOT_ESCALATE_COMMAND})`}
+              onClick={resetEscalate}
+            >
+              Reset
+            </button>
+          </div>
           <p className="root-settings-hint">
-            Default <code>{DEFAULT_ROOT_ESCALATE_COMMAND}</code>. Enabling Root
-            mode opens a shell PTY and runs this command — answer password
-            prompts in the micro-terminal. Tree/SFTP still uses your login user;
-            live-tail uses <code>sudo -n -- tail</code> while Root is on.
+            Default <code>{DEFAULT_ROOT_ESCALATE_COMMAND}</code> (editable).
+            Enabling Root mode opens a shell PTY and runs this command — answer
+            any prompts in the micro-terminal. Tree/SFTP still uses your login
+            user; live-tail uses plain <code>sudo -- tail</code> while Root is
+            on (passwordless / cached tickets like CLI). If an older install
+            still has <code>sudo -i</code> saved, use <strong>Reset</strong> or
+            edit the field.
           </p>
         </div>
       )}

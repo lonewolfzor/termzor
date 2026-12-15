@@ -1,5 +1,6 @@
 const STORAGE_KEY = 'termzor.rootEscalateCommand.v1'
-export const DEFAULT_ROOT_ESCALATE_COMMAND = 'sudo -i'
+/** Matches common CLI habit (`sudo su`). Older installs may still have `sudo -i` in localStorage. */
+export const DEFAULT_ROOT_ESCALATE_COMMAND = 'sudo su'
 
 export function loadRootEscalateCommand(): string {
   try {
@@ -19,4 +20,14 @@ export function saveRootEscalateCommand(command: string): void {
   } catch {
     // ignore quota / private mode
   }
+}
+
+/** Clear stored override so the current default applies. */
+export function resetRootEscalateCommand(): string {
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    // ignore
+  }
+  return DEFAULT_ROOT_ESCALATE_COMMAND
 }

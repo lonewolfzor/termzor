@@ -13,9 +13,10 @@ function shellQuote(path: string): string {
 
 export interface StartTailOptions {
   /**
-   * When true, run `sudo -n -- tail …` (non-interactive).
-   * Fails fast if a password would be required — use Root mode’s
-   * micro-terminal escalate shell (`sudo -v` / `sudo -i`) first, or NOPASSWD.
+   * When true, run `sudo -- tail …` (same as CLI `sudo tail`).
+   * Uses cached sudo tickets / NOPASSWD like a normal shell — no `-n`.
+   * If a password is required on a non-TTY exec, sudo will fail; authenticate
+   * via Root mode’s micro-terminal escalate shell first, then retry.
    */
   elevated?: boolean
 }
@@ -42,7 +43,8 @@ export function startRemoteTail(
   let stopped = false
 
   const base = `tail -n 2000 -F -- ${shellQuote(remotePath)}`
-  const command = options.elevated ? `sudo -n -- ${base}` : base
+  // Plain `sudo` (not `-n`) so passwordless / ticket cache behave like CLI.
+  const command = options.elevated ? `sudo -- ${base}` : base
 
   client.exec(command, (err, channel) => {
     if (err) {
