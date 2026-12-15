@@ -1,3 +1,5 @@
+import { globToRegExp, hasGlobWildcard, matchesGlob } from './glob'
+
 export interface LogFilter {
   query: string
   regex: boolean
@@ -27,18 +29,20 @@ export function compileLogFilter(filter: LogFilter): CompiledFilter {
     }
   }
 
-  if (filter.caseSensitive) {
-    return {
-      active: true,
-      error: null,
-      test: (line) => line.includes(query)
+  // Glob-style: `*` is a wildcard unless Regex mode is on.
+  if (hasGlobWildcard(query)) {
+    try {
+      const re = globToRegExp(query, { caseSensitive: filter.caseSensitive })
+      return { active: true, error: null, test: (line) => re.test(line) }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Invalid pattern'
+      return { active: true, error: message, test: () => false }
     }
   }
 
-  const needle = query.toLowerCase()
   return {
     active: true,
     error: null,
-    test: (line) => line.toLowerCase().includes(needle)
+    test: (line) => matchesGlob(line, query, filter.caseSensitive)
   }
 }
