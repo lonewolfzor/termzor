@@ -1,0 +1,15 @@
+Port 2222
+ListenAddress 127.0.0.1
+Protocol 2
+HostKey REPLACE_HOST_KEY
+PidFile REPLACE_PID_FILE
+AuthorizedKeysFile .ssh/authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+PermitRootLogin no
+AllowUsers sample
+Subsystem sftp internal-sftp
+UsePAM no
+StrictModes yes
+PrintMotd no
