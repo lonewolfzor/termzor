@@ -35,6 +35,7 @@ npm run dev
 8. **Shortcuts** under the left tree: bookmark common remote paths (per Host, `localStorage`). Click a shortcut to expand/jump the tree to that path.
 9. **Tree filter + Refresh** — type in “Filter names…” to narrow large listings (folders stay openable; Clear / Esc resets). **Refresh** reloads the remote listing and open folders without collapsing them.
 10. **App logs** — top-bar **Logs** menu: copy recent diagnostics, export a `.log`, or open the log folder. Covers connect, SSH/ProxyJump presence, SFTP, tree, tail, and save/edit errors (secrets redacted).
+11. **Multi-host sessions** — each **Connect** opens another host tab (status dot, Reconnect, × to close). Closing one session leaves the others running; editor/live-tail tabs stay per host.
 
 Auth/passphrase prompts appear in the **micro-terminal** dock at the bottom.
 
@@ -98,7 +99,8 @@ Jump-aware connect needs a working OpenSSH client and network path to the bastio
 - Connect target box + OpenSSH-config connect (jump-aware)
 - Expandable remote tree rooted at `$HOME`
 - Live-tail one log via SSH `tail -F`
-- Basic tabs + micro-terminal for auth
+- Multi-host session tabs + per-host file/log tabs
+- Micro-terminal for auth
 
 **Deferred**
 

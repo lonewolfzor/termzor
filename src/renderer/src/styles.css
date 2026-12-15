@@ -48,9 +48,89 @@ button {
 
 .app {
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto auto 1fr auto;
   height: 100%;
   min-height: 0;
+}
+
+.host-tab-strip {
+  display: flex;
+  gap: 4px;
+  padding: 4px 10px;
+  border-bottom: 1px solid var(--border);
+  background: #10161d;
+  overflow-x: auto;
+  min-height: 34px;
+  align-items: center;
+}
+
+.host-tab {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 200px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  user-select: none;
+}
+
+.host-tab.active {
+  background: var(--tab-active);
+  color: var(--text);
+  border-color: var(--border-strong);
+}
+
+.host-tab-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--text-dim);
+}
+
+.host-tab-dot.ready {
+  background: var(--accent);
+}
+
+.host-tab-dot.error {
+  background: var(--danger);
+}
+
+.host-tab-dot.busy {
+  background: var(--warn);
+  box-shadow: 0 0 0 2px rgba(212, 160, 74, 0.25);
+}
+
+.host-tab-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.host-tab-status {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+
+.host-tab-close {
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  padding: 0 2px;
+  font-size: 14px;
+  line-height: 1;
+}
+
+.host-tab-close:hover {
+  color: var(--danger);
 }
 
 .topbar {
@@ -241,12 +321,38 @@ button.secondary:hover:not(:disabled) {
   overflow: hidden;
 }
 
+.sidebar-stack {
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+  background: var(--bg-sidebar);
+}
+
+.sidebar-host {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.sidebar-host .sidebar {
+  border-right: none;
+  height: 100%;
+}
+
 .sidebar {
   display: flex;
   flex-direction: column;
   min-height: 0;
   border-right: 1px solid var(--border);
   background: var(--bg-sidebar);
+}
+
+.sidebar-stack > .sidebar {
+  border-right: none;
+  flex: 1;
 }
 
 .sidebar-header {
