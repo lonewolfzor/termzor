@@ -21,7 +21,7 @@ interface LogViewProps {
   sessionId: string
   path: string
   active: boolean
-  /** When true, live-tail uses `sudo -n -- tail …` (Root mode). */
+  /** When true, live-tail uses `sudo -- tail …` (Root mode; CLI-like sudo). */
   elevated?: boolean
 }
 
@@ -348,7 +348,7 @@ export default function LogView({
         tailIdRef.current = tailId
         setStatus(
           elevated
-            ? 'following · sudo -n -- tail -n 2000 -F (root mode)'
+            ? 'following · sudo -- tail -n 2000 -F (root mode)'
             : 'following · tail -n 2000 -F'
         )
       })
@@ -357,7 +357,7 @@ export default function LogView({
           const msg = err instanceof Error ? err.message : String(err)
           setStatus(
             elevated
-              ? `${msg} — if sudo needs a password, authenticate in the micro-terminal (Root mode), then reopen the tab`
+              ? `${msg} — if sudo needs a password, finish escalate in the micro-terminal (Root mode), then reopen the tab`
               : msg
           )
         }

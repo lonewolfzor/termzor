@@ -413,7 +413,7 @@ export class SshSession {
   }
 
   /**
-   * Ensure shell PTY, then send the configured escalate command (e.g. `sudo -i`).
+   * Ensure shell PTY, then send the configured escalate command (e.g. `sudo su`).
    * Does not embed passwords — user answers prompts in the micro-terminal.
    */
   async startRootEscalate(command: string): Promise<void> {

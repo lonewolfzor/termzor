@@ -453,6 +453,17 @@ button.secondary:hover:not(:disabled) {
   color: var(--text-dim);
 }
 
+.root-settings-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.root-settings-row input {
+  flex: 1;
+  min-width: 0;
+}
+
 .root-settings input {
   background: var(--bg);
   border: 1px solid var(--border);
@@ -465,6 +476,12 @@ button.secondary:hover:not(:disabled) {
 .root-settings input:focus {
   outline: none;
   border-color: var(--danger);
+}
+
+.root-settings-row .secondary {
+  flex: none;
+  font-size: 11px;
+  padding: 5px 8px;
 }
 
 .root-settings-hint {
