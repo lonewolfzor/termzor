@@ -13,7 +13,9 @@
     "typecheck:node": "tsc --noEmit -p tsconfig.node.json",
     "typecheck:web": "tsc --noEmit -p tsconfig.web.json",
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
-    "pack:mac": "npm run build && electron-builder --mac --dir",
+    "pack:mac": "npm run build && electron-builder --mac",
+    "pack:mac:dir": "npm run build && electron-builder --mac --dir",
+    "dist:mac": "npm run pack:mac",
     "postinstall": "electron-builder install-app-deps",
     "demo:sshd": "bash demo/start-sample-sshd.sh",
     "demo:sshd:stop": "bash demo/stop-sample-sshd.sh",
@@ -59,7 +61,24 @@
     "mac": {
       "category": "public.app-category.developer-tools",
       "target": [
+        "dmg",
         "dir"
+      ],
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false
+    },
+    "dmg": {
+      "contents": [
+        {
+          "x": 130,
+          "y": 220
+        },
+        {
+          "x": 410,
+          "y": 220,
+          "type": "link",
+          "path": "/Applications"
+        }
       ]
     },
     "linux": {

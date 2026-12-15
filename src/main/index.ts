@@ -55,13 +55,16 @@ app.whenReady().then(() => {
   registerIpc()
   createWindow()
 
+  // Recreate a window only if the process is still alive with zero windows
+  // (e.g. Dock click before quit finishes). Closing the last window always quits.
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
   })
 })
 
+// Full quit on close — no macOS dock/tray keep-alive after the window is gone.
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
+  app.quit()
 })
 
 app.on('before-quit', () => {

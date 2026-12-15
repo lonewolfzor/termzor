@@ -68,10 +68,32 @@ The logger records info-level session events and errors. It does **not** write p
 | `npm run dev` | electron-vite development (HMR) |
 | `npm run build` | Compile main / preload / renderer → `out/` |
 | `npm run typecheck` | `tsc` for node + web projects |
-| `npm run pack:mac` | electron-builder macOS dir package (optional) |
+| `npm run pack:mac` | Build installable macOS `.dmg` + `.app` → `release/` (run on macOS) |
+| `npm run pack:mac:dir` | Unpackaged `.app` only → `release/mac*` (faster local check) |
+| `npm run dist:mac` | Alias for `pack:mac` |
 | `npm run demo:sshd` | Start local sample OpenSSH host (`Host sample`) |
 | `npm run demo:sshd:stop` | Stop sample sshd + log grower |
 | `npm run demo` | Start sample sshd, then `npm run dev` |
+
+## Install on macOS (packaged app)
+
+Build the distributable on a **Mac** (electron-builder needs macOS for `.dmg` / `.app`):
+
+```bash
+./scripts/setup.sh
+npm run pack:mac
+```
+
+Artifacts land in `release/`:
+
+- `Termzor-0.1.0-arm64.dmg` / `Termzor-0.1.0.dmg` — drag **Termzor** into **Applications**
+- `mac/` or `mac-arm64/` — unpackaged `Termzor.app` (same build; also from `npm run pack:mac:dir`)
+
+Open the `.dmg`, install to Applications, then launch Termzor. Closing the window **quits the app fully** (no Dock/tray keep-alive).
+
+Unsigned local builds: macOS Gatekeeper may block the first open — right-click the app → **Open**, or clear quarantine with `xattr -cr /Applications/Termzor.app` after you trust the build. Code signing / notarization is not configured in this repo yet.
+
+`npm run pack:mac` from Linux/CI is not supported for shipping; use `npm run build` / `typecheck` there.
 
 ## Local sample host (no jumpbox)
 
