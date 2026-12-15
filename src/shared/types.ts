@@ -95,6 +95,10 @@ export interface TermzorApi {
     cols: number,
     rows: number
   ) => Promise<void>
+  getAppLogText: (maxLines?: number) => Promise<string>
+  getAppLogPath: () => Promise<{ path: string; dir: string }>
+  exportAppLog: () => Promise<{ canceled: boolean; filePath?: string }>
+  openAppLogFolder: () => Promise<{ ok: boolean; path: string }>
   onConnectProgress: (cb: (event: ConnectProgressEvent) => void) => () => void
   onAuthPrompt: (cb: (event: AuthPromptEvent) => void) => () => void
   onTerminalData: (

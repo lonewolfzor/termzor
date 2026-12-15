@@ -34,8 +34,18 @@ npm run dev
 7. **Save to disk** on a live-tail tab writes selected lines (else text selection, else filtered/buffer) via a native save dialog.
 8. **Shortcuts** under the left tree: bookmark common remote paths (per Host, `localStorage`). Click a shortcut to expand/jump the tree to that path.
 9. **Tree filter + Refresh** — type in “Filter names…” to narrow large listings (folders stay openable; Clear / Esc resets). **Refresh** reloads the remote listing and open folders without collapsing them.
+10. **App logs** — top-bar **Logs** menu: copy recent diagnostics, export a `.log`, or open the log folder. Covers connect, SSH/ProxyJump presence, SFTP, tree, tail, and save/edit errors (secrets redacted).
 
 Auth/passphrase prompts appear in the **micro-terminal** dock at the bottom.
+
+## Sharing diagnostics when something fails
+
+1. Reproduce the issue (connect, open a path, live-tail, save, etc.).
+2. Click **Logs** in the top bar.
+3. Prefer **Export logs…** and attach the file, or **Copy recent logs** into a bug report / chat.
+4. **Open log folder** reveals the on-disk file under the Electron userData `logs/` directory (e.g. macOS `~/Library/Application Support/termzor/logs/termzor-app.log`).
+
+The logger records info-level session events and errors. It does **not** write passphrases, auth responses, private key material, or full ProxyCommand strings that might embed credentials.
 
 ### Scripts
 
@@ -101,3 +111,4 @@ Jump-aware connect needs a working OpenSSH client and network path to the bastio
 
 - Renderer has `nodeIntegration: false` and `contextIsolation: true`.
 - All SSH/SFTP runs in the main process; renderer talks only through `window.termzor`.
+- App diagnostics redact secrets; still avoid pasting logs from machines that may have put credentials in ProxyCommand stderr.

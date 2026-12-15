@@ -54,6 +54,14 @@ export class SshSession {
     this.events = events
   }
 
+  get hasProxyJump(): boolean {
+    return Boolean(this.cfg?.proxyJump)
+  }
+
+  get hasProxyCommand(): boolean {
+    return Boolean(this.cfg?.proxyCommand)
+  }
+
   async connect(): Promise<void> {
     this.events.onProgress(
       'connecting',
@@ -64,6 +72,7 @@ export class SshSession {
     this.hostname = this.cfg.hostname
     this.port = this.cfg.port
 
+    // Log jump/proxy presence only — never the ProxyCommand string (may hold secrets).
     const jumpNote = this.cfg.proxyJump
       ? ` (via ProxyJump ${this.cfg.proxyJump})`
       : this.cfg.proxyCommand
@@ -130,7 +139,13 @@ export class SshSession {
       if (this.cfg.proxyCommand) {
         try {
           const sock = openProxySock(this.cfg, (line) => {
-            this.events.onProgress('connecting', line.trim())
+            // Proxy stderr can include sensitive material; keep UI brief.
+            const trimmed = line.trim()
+            if (!trimmed) return
+            this.events.onProgress(
+              'connecting',
+              trimmed.length > 160 ? `${trimmed.slice(0, 160)}…` : trimmed
+            )
           })
           this.client.connect({ ...base, sock })
         } catch (err) {

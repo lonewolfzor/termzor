@@ -66,6 +66,11 @@ const api: TermzorApi = {
     ipcRenderer.invoke('termzor:writeTerminal', sessionId, data),
   resizeTerminal: (sessionId, cols, rows) =>
     ipcRenderer.invoke('termzor:resizeTerminal', sessionId, cols, rows),
+  getAppLogText: (maxLines) =>
+    ipcRenderer.invoke('termzor:getAppLogText', maxLines),
+  getAppLogPath: () => ipcRenderer.invoke('termzor:getAppLogPath'),
+  exportAppLog: () => ipcRenderer.invoke('termzor:exportAppLog'),
+  openAppLogFolder: () => ipcRenderer.invoke('termzor:openAppLogFolder'),
   onConnectProgress: (cb) => subscribe<ConnectProgressEvent>('termzor:connectProgress', cb),
   onAuthPrompt: (cb) => subscribe<AuthPromptEvent>('termzor:authPrompt', cb),
   onTerminalData: (cb) =>

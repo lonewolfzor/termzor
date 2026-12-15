@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import type { ConnectStatus, RemoteDirEntry, SessionInfo } from '../../shared/types'
+import DiagnosticsMenu from './components/DiagnosticsMenu'
 import FileEditor from './components/FileEditor'
 import FileTree from './components/FileTree'
 import LogView from './components/LogView'
@@ -187,6 +188,7 @@ export default function App(): JSX.Element {
         >
           {statusMessage}
         </div>
+        <DiagnosticsMenu />
       </header>
 
       <div className="workspace">
