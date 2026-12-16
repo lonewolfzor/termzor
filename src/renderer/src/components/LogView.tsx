@@ -28,6 +28,8 @@ interface LogViewProps {
 
 const MAX_LINES = 8_000
 const MAX_CHARS = 2_000_000
+/** Distance from bottom (px) that still counts as “locked” follow. */
+const STICK_BOTTOM_PX = 40
 
 async function writeClipboard(text: string): Promise<boolean> {
   try {
@@ -155,8 +157,23 @@ export default function LogView({
   const lastClickedRef = useRef<number | null>(null)
   const selectedRef = useRef(selected)
   const linesRef = useRef(lines)
+  const followRef = useRef(follow)
+  /** Skip stick-to-bottom updates while we programmatically scroll. */
+  const ignoreScrollRef = useRef(false)
   selectedRef.current = selected
   linesRef.current = lines
+  followRef.current = follow
+
+  const isNearBottom = (el: HTMLElement): boolean =>
+    el.scrollHeight - el.scrollTop - el.clientHeight <= STICK_BOTTOM_PX
+
+  const syncFollowFromScroll = (): void => {
+    if (ignoreScrollRef.current) return
+    const el = bodyRef.current
+    if (!el) return
+    const near = isNearBottom(el)
+    if (near !== followRef.current) setFollow(near)
+  }
 
   const activeRules = useMemo(
     () => rules.filter((r) => r.enabled && r.keyword.trim()),
@@ -388,6 +405,7 @@ export default function LogView({
     let cancelled = false
     setLines([])
     setSelected(new Set())
+    setFollow(true)
     lastClickedRef.current = null
     incompleteRef.current = ''
     pendingRef.current = ''
@@ -465,7 +483,15 @@ export default function LogView({
 
   useEffect(() => {
     if (!follow || !bodyRef.current) return
-    bodyRef.current.scrollTop = bodyRef.current.scrollHeight
+    const el = bodyRef.current
+    ignoreScrollRef.current = true
+    el.scrollTop = el.scrollHeight
+    // Let the browser deliver the programmatic scroll event, then resume.
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        ignoreScrollRef.current = false
+      })
+    })
   }, [lines, follow, visibleCount])
 
   useEffect(() => {
@@ -635,6 +661,7 @@ export default function LogView({
         role="log"
         aria-live="polite"
         aria-multiselectable="true"
+        onScroll={syncFollowFromScroll}
         onContextMenu={openLogContextMenu}
       >
         {lines.length === 0 ? (
